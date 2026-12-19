@@ -4,7 +4,7 @@ public sealed class PricingCacheOptions
 {
     public string PricingSource { get; set; } = "poe2scout";
 
-    public string League { get; set; } = "Runes of Aldur";
+    public string League { get; set; } = "Conquerors of Wraeclast";
 
     public bool AutoPriceThresholds { get; set; } = true;
     public decimal RedThreshold { get; set; } = 0.5m;
@@ -14,4 +14,7 @@ public sealed class PricingCacheOptions
     public bool TradeVolumeWarning { get; set; } = true;
     public bool TradeVolumeMatchColor { get; set; } = true;
     public bool TradeVolumeBanner { get; set; } = true;
+    public bool EnableCurrencyExchangeFallback { get; set; } = true;
+    public bool EnableTrade2Fallback { get; set; } = true;
+    public string? PoeSessionId { get; set; }
 }

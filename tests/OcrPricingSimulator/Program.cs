@@ -16,10 +16,19 @@ if (inputItems.Count == 0)
 }
 
 var pricingSource = await CreatePricingSourceAsync(options);
+using var trade2Http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+using var trade2Client = options.EnableTrade2
+    ? new Trade2FallbackClient(
+        trade2Http,
+        new StaticOptionsMonitor<PricingCacheOptions>(options.ToCacheOptions()),
+        NullLogger<Trade2FallbackClient>.Instance)
+    : null;
+
 var cache = new InMemoryPricingCache(
     pricingSource,
     new StaticOptionsMonitor<PricingCacheOptions>(options.ToCacheOptions()),
-    NullLogger<InMemoryPricingCache>.Instance);
+    NullLogger<InMemoryPricingCache>.Instance,
+    trade2Fallback: trade2Client);
 
 await cache.RefreshAsync(CancellationToken.None);
 
@@ -32,7 +41,17 @@ var failed = 0;
 foreach (var rawItem in inputItems)
 {
     var parsed = ItemNameParser.ParseDetectedItem(rawItem);
-    var quote = cache.TryGetPriceQuote(parsed.Name, parsed.Quantity);
+    var priceName = parsed.Level > 0 ? $"{parsed.Name} (Level {parsed.Level})" : parsed.Name;
+    var quote = cache.TryGetPriceQuote(priceName, parsed.Quantity);
+
+    if (quote is null && trade2Client is not null && cache.IsLookupPending(priceName))
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(25);
+        while (cache.IsLookupPending(priceName) && DateTimeOffset.UtcNow < deadline)
+            await Task.Delay(200);
+        quote = cache.TryGetPriceQuote(priceName, parsed.Quantity);
+    }
+
     var label = quote?.Label ?? "N/A";
     var kind = quote is null ? "n/a" : quote.IsRange ? "range" : "exact";
     var match = quote?.MatchDetail ?? "";
@@ -56,12 +75,35 @@ static async Task<IPricingSource> CreatePricingSourceAsync(SimOptions options)
         return new MockPricingSource(snapshot);
     }
 
+    if (options.Source.Equals("ggg", StringComparison.OrdinalIgnoreCase) ||
+        options.Source.Equals("currency-exchange", StringComparison.OrdinalIgnoreCase))
+    {
+#pragma warning disable CA2000 // Ownership transferred to the client class
+        var cxHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        cxHttp.DefaultRequestHeaders.UserAgent.ParseAdd("RuneshapePriceChecker/1.0");
+        return new GggCurrencyExchangeClient(cxHttp, NullLogger<GggCurrencyExchangeClient>.Instance);
+    }
+
     if (options.Source.Equals("poe2scout", StringComparison.OrdinalIgnoreCase))
     {
 #pragma warning disable CA2000 // Ownership transferred to the client class
-        var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        var httpClient = new HttpClient(new SocketsHttpHandler { AutomaticDecompression = System.Net.DecompressionMethods.All })
+        {
+            Timeout = TimeSpan.FromSeconds(15)
+        };
+        httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("RuneshapePriceChecker/1.0");
         var appOpts = new StaticOptionsMonitor<AppOptions>(new AppOptions());
-        return new Poe2ScoutClient(httpClient, appOpts, NullLogger<Poe2ScoutClient>.Instance);
+        var scout = new Poe2ScoutClient(httpClient, appOpts, NullLogger<Poe2ScoutClient>.Instance);
+        if (!options.EnableCxFallback)
+            return scout;
+
+        var cxHttp = new HttpClient(new SocketsHttpHandler { AutomaticDecompression = System.Net.DecompressionMethods.All })
+        {
+            Timeout = TimeSpan.FromSeconds(30)
+        };
+        cxHttp.DefaultRequestHeaders.UserAgent.ParseAdd("RuneshapePriceChecker/1.0");
+        var cx = new GggCurrencyExchangeClient(cxHttp, NullLogger<GggCurrencyExchangeClient>.Instance);
+        return new MergedPricingSource(scout, cx);
     }
 
 #pragma warning disable CA2000 // Ownership transferred to the client class
@@ -147,6 +189,8 @@ static SimOptions ParseArgs(string[] args)
             case "--item": options.Items.Add(ReadValue(args, ref i)); break;
             case "--mock-file": options.MockFile = ReadValue(args, ref i); break;
             case "--display-currency": options.DisplayCurrency = ReadValue(args, ref i); break;
+            case "--no-cx-fallback": options.EnableCxFallback = false; break;
+            case "--trade2": options.EnableTrade2 = true; break;
             default: throw new InvalidOperationException($"Unknown argument: {args[i]}");
         }
     }
@@ -177,12 +221,14 @@ static List<string> LoadInputItems(string? inputFile, List<string> inlineItems)
 
 internal sealed class SimOptions
 {
-    public string League { get; set; } = "Runes of Aldur";
+    public string League { get; set; } = "Conquerors of Wraeclast";
     public string Source { get; set; } = "poe2scout";
     public string? InputFile { get; set; }
     public List<string> Items { get; } = [];
     public string? MockFile { get; set; }
     public string DisplayCurrency { get; set; } = "exalt";
+    public bool EnableCxFallback { get; set; } = true;
+    public bool EnableTrade2 { get; set; }
 
     public PricingCacheOptions ToCacheOptions()
     {
@@ -190,8 +236,23 @@ internal sealed class SimOptions
         {
             League = League,
             DisplayCurrency = DisplayCurrency,
-            PricingSource = Source
+            PricingSource = Source,
+            EnableTrade2Fallback = EnableTrade2
         };
+    }
+}
+
+internal sealed class MergedPricingSource(IPricingSource primary, GggCurrencyExchangeClient fallback) : IPricingSource
+{
+    public Task<IReadOnlyList<string>> FetchLeaguesAsync(CancellationToken ct) =>
+        primary.FetchLeaguesAsync(ct);
+
+    public async Task<PricingSnapshot> FetchPricesAsync(string league, CancellationToken ct)
+    {
+        var primaryTask = primary.FetchPricesAsync(league, ct);
+        var cxTask = fallback.FetchPricesAsync(league, ct);
+        await Task.WhenAll(primaryTask, cxTask);
+        return PricingSourceRouter.MergeWithFallback(await primaryTask, await cxTask, out _);
     }
 }
 

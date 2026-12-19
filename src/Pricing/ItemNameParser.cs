@@ -390,16 +390,17 @@ public static class ItemNameParser
     internal static readonly string[] UniqueCategoryKeywords =
     [
         "Two Hand Mace", "One Hand Mace", "Quarterstaff", "Crossbow",
-        "Body Armour", "Talisman", "Sceptre", "Quiver", "Shield",
+        "Body Armour", "Talisman", "Sceptre", "Buckler", "Quiver", "Shield",
         "Helmet", "Gloves", "Boots", "Jewellery", "Jewelry",
-        "Amulet", "Spear", "Staff", "Focus", "Ring", "Belt",
-        "Wand", "Bow",
+        "Amulet", "Dagger", "Spear", "Staff", "Focus", "Flask", "Charm", "Jewel",
+        "Ring", "Belt", "Wand", "Bow",
     ];
 
     internal static readonly HashSet<string> WeaponCategories = new(StringComparer.OrdinalIgnoreCase)
     {
         "WAND", "TWO HAND MACE", "ONE HAND MACE", "QUARTERSTAFF", "CROSSBOW",
-        "TALISMAN", "SCEPTRE", "QUIVER", "SHIELD", "SPEAR", "STAFF", "FOCUS", "BOW",
+        "TALISMAN", "SCEPTRE", "BUCKLER", "QUIVER", "SHIELD", "DAGGER", "SPEAR",
+        "STAFF", "FOCUS", "BOW",
     };
 
     internal static readonly HashSet<string> ArmourCategories = new(StringComparer.OrdinalIgnoreCase)

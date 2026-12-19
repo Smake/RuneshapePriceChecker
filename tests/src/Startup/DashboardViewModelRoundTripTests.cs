@@ -72,7 +72,7 @@ public class DashboardViewModelRoundTripTests
         var path = Path.Combine(Path.GetTempPath(), $"nonexistent_{Guid.NewGuid():N}.json");
         var vm = new DashboardViewModel(path);
         vm.LoadSettings(); // Should not throw
-        Assert.Equal("Runes of Aldur", vm.CurrentLeague); // Default
+        Assert.Equal("Conquerors of Wraeclast", vm.CurrentLeague); // Default
     }
 
     [Fact]

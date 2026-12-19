@@ -14,7 +14,7 @@ public sealed partial class SettingsWindow : Window
 {
     private readonly string _configPath;
     private bool _loading;
-    private string _currentLeague = "Runes of Aldur";
+    private string _currentLeague = "Conquerors of Wraeclast";
 
     public SettingsWindow()
     {
@@ -86,7 +86,7 @@ public sealed partial class SettingsWindow : Window
 
             if (root["Pricing"] is JsonNode pricing)
             {
-                _currentLeague = pricing["League"]?.GetValue<string>() ?? "Runes of Aldur";
+                _currentLeague = pricing["League"]?.GetValue<string>() ?? "Conquerors of Wraeclast";
                 var currency = pricing["DisplayCurrency"]?.GetValue<string>() ?? "chaos";
                 var isExalt = string.Equals(currency, "exalt", StringComparison.OrdinalIgnoreCase);
                 CurrencyChaosCheck.IsChecked = !isExalt;

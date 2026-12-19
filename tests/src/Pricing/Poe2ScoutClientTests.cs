@@ -19,15 +19,17 @@ public class Poe2ScoutClientTests
         {
             Items = new[]
             {
-                new { Value = "Runes of Aldur", ShortName = "roa" },
-                new { Value = "Standard", ShortName = "standard" }
+                new { Value = "Runes of Aldur", ShortName = "runes", IsCurrent = false },
+                new { Value = "Conquerors of Wraeclast", ShortName = "conquerors", IsCurrent = true },
+                new { Value = "Standard", ShortName = "standard", IsCurrent = false }
             }
         });
 
         var client = CreateClient(handler);
         var leagues = await client.FetchLeaguesAsync(CancellationToken.None);
 
-        Assert.Equal(2, leagues.Count);
+        Assert.Equal(3, leagues.Count);
+        Assert.Equal("Conquerors of Wraeclast", leagues[0]);
         Assert.Contains("Runes of Aldur", leagues);
         Assert.Contains("Standard", leagues);
     }
@@ -235,6 +237,79 @@ public class Poe2ScoutClientTests
         Assert.Equal(5, snapshot.ExactPrices.Count);
     }
 
+    [Fact]
+    public async Task FetchPrices_CurrencyTimeout_FailsFastAfterThreeAttempts()
+    {
+        var categoryRequests = 0;
+        using var handler = new TimeoutCountingHandler(() => Interlocked.Increment(ref categoryRequests));
+        using var httpClient = new HttpClient(handler)
+        {
+            BaseAddress = new Uri("https://api.poe2scout.com"),
+            Timeout = TimeSpan.FromMilliseconds(150)
+        };
+        var appOptions = Options.Create(new AppOptions { LogLevel = LogLevel.Warning });
+        using var lf = new LoggerFactory();
+        var client = new Poe2ScoutClient(httpClient, new WrappedOptionsMonitor(appOptions), lf.CreateLogger<Poe2ScoutClient>());
+
+        var snapshot = await client.FetchPricesAsync("Conquerors of Wraeclast", CancellationToken.None);
+
+        Assert.NotNull(snapshot);
+        Assert.True(snapshot.HasFetchFailures);
+        Assert.Empty(snapshot.ExactPrices);
+        Assert.Equal(3, categoryRequests);
+    }
+
+    [Fact]
+    public async Task FetchPrices_CircuitBreakerAbortsRemainingCategories_AfterConsecutiveTimeouts()
+    {
+        var otherCategoryRequests = 0;
+        using var handler = new TimeoutCountingHandler(() => Interlocked.Increment(ref otherCategoryRequests), succeedCurrency: true);
+        using var httpClient = new HttpClient(handler)
+        {
+            BaseAddress = new Uri("https://api.poe2scout.com"),
+            Timeout = TimeSpan.FromMilliseconds(150)
+        };
+        var appOptions = Options.Create(new AppOptions { LogLevel = LogLevel.Warning });
+        using var lf = new LoggerFactory();
+        var client = new Poe2ScoutClient(httpClient, new WrappedOptionsMonitor(appOptions), lf.CreateLogger<Poe2ScoutClient>());
+
+        var snapshot = await client.FetchPricesAsync("Conquerors of Wraeclast", CancellationToken.None);
+
+        Assert.NotNull(snapshot);
+        Assert.False(snapshot.HasFetchFailures);
+        Assert.True(snapshot.ExactPrices.ContainsKey("Chaos Orb"));
+        // With 17 remaining currency + 5 unique categories, circuit breaker (threshold=4, concurrency=4)
+        // must stop well before issuing all 22 remaining category requests.
+        Assert.InRange(otherCategoryRequests, 4, 8);
+    }
+
+    private sealed class TimeoutCountingHandler(Action onCategoryRequest, bool succeedCurrency = false) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.PathAndQuery;
+            if (path.EndsWith("/Leagues", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"Items":[{"Value":"Conquerors of Wraeclast","ShortName":"conquerors"}]}""", System.Text.Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (succeedCurrency && path.Contains("Category=currency", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"Items":[{"Text":"Chaos Orb","CurrentPrice":1.0}]}""", System.Text.Encoding.UTF8, "application/json")
+                };
+            }
+
+            onCategoryRequest();
+            await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }
+    }
+
 #pragma warning disable CA2000 // HttpClient and LoggerFactory ownership transfers to client
     private static Poe2ScoutClient CreateClient(MockHttpHandler handler)
     {
@@ -329,10 +404,13 @@ internal sealed class MockHttpHandler : HttpMessageHandler
         if (_handlers.TryGetValue(key, out var handler))
             return Task.FromResult(handler());
 
-        // Return empty items for unmatched URLs to avoid retry delays
+        // Return empty items/lines for unmatched URLs to avoid retry delays
+        var emptyBody = request.RequestUri!.Host.Contains("poe.ninja", StringComparison.OrdinalIgnoreCase)
+            ? """{"lines":[]}"""
+            : """{"Items":[]}""";
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
-            Content = new StringContent("""{"Items":[]}""", System.Text.Encoding.UTF8, "application/json")
+            Content = new StringContent(emptyBody, System.Text.Encoding.UTF8, "application/json")
         });
     }
 }

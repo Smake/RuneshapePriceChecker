@@ -69,6 +69,10 @@ internal static class UniqueItemTypeLookup
         ["SPIRE OF IRE"] = "SPEAR",
         ["ATZIRI'S CONTEMPT"] = "SPEAR",
         ["THE ORDAINED"] = "SPEAR",
+        ["RIPTIDE"] = "SPEAR",
+
+        ["WINTER'S BITE"] = "DAGGER",
+        ["SESKE'S SPOON"] = "DAGGER",
 
         ["DUSK VIGIL"] = "STAFF",
         ["EARTHBOUND"] = "STAFF",
@@ -98,6 +102,7 @@ internal static class UniqueItemTypeLookup
         ["GUIDING PALM OF THE MIND"] = "SCEPTRE",
         ["PALM OF THE DREAMER"] = "SCEPTRE",
         ["SACRED FLAME"] = "SCEPTRE",
+        ["HAND OF WEEPING BLACK"] = "SCEPTRE",
 
         ["DEATHRATTLE"] = "FOCUS",
         ["THREADED LIGHT"] = "FOCUS",
@@ -129,6 +134,14 @@ internal static class UniqueItemTypeLookup
         ["MAHUXOTL'S MACHINATION"] = "SHIELD",
         ["PRISM GUARDIAN"] = "SHIELD",
 
+        ["SUNSPLINTER"] = "BUCKLER",
+        ["BLOODBARRIER"] = "BUCKLER",
+        ["NOCTURNE"] = "BUCKLER",
+        ["SILVERTHORNE"] = "BUCKLER",
+        ["DUNKELHALT"] = "BUCKLER",
+        ["RONDEL DE EZO"] = "BUCKLER",
+        ["KALTENHALT"] = "BUCKLER",
+
         ["ASPHYXIA'S WRATH"] = "QUIVER",
         ["BLACKGLEAM"] = "QUIVER",
         ["THE LETHAL DRAW"] = "QUIVER",
@@ -137,6 +150,8 @@ internal static class UniqueItemTypeLookup
         ["DRILLNECK"] = "QUIVER",
         ["BEYOND REACH"] = "QUIVER",
         ["CADIRO'S GAMBIT"] = "QUIVER",
+        ["THE THAUMIC DRAW"] = "QUIVER",
+        ["SPINEHAIL"] = "QUIVER",
 
         ["AMOR MANDRAGORA"] = "TALISMAN",
         ["SPITEFUL FLORET"] = "TALISMAN",
@@ -216,8 +231,15 @@ internal static class UniqueItemTypeLookup
         ["MORIOR INVICTUS"] = "BODY ARMOUR",
         ["SKIN OF THE LOYAL"] = "BODY ARMOUR",
         ["TABULA RASA"] = "BODY ARMOUR",
+        ["THE FALLEN FORMATION"] = "BODY ARMOUR",
+        ["THE WANDERER"] = "BODY ARMOUR",
+        ["SORROWSHROUD"] = "BODY ARMOUR",
+        ["VOW OF NAOMA"] = "BODY ARMOUR",
+        ["THE BITING GALE"] = "BODY ARMOUR",
 
         ["HORNS OF BYNDEN"] = "HELMET",
+        ["HORNS OF BRYNDEN"] = "HELMET",
+        ["THE HONOURED DEAD"] = "HELMET",
         ["WINGS OF CAELYN"] = "HELMET",
         ["EZOMYTE PEAK"] = "HELMET",
         ["BLACK SUN CREST"] = "HELMET",
@@ -305,6 +327,9 @@ internal static class UniqueItemTypeLookup
         ["ESSENTIA SANGUIS"] = "GLOVES",
         ["THUNDERFIST"] = "GLOVES",
         ["SINE AEQUO"] = "GLOVES",
+        ["PLEDGE OF ABSOLUTION"] = "GLOVES",
+        ["CAGED MAMMOTH"] = "GLOVES",
+        ["DREAMER'S BENEDICTION"] = "GLOVES",
 
         ["LEGIONSTRIDE"] = "BOOTS",
         ["CORPSEWADE"] = "BOOTS",
@@ -330,6 +355,7 @@ internal static class UniqueItemTypeLookup
         ["POWERTREAD"] = "BOOTS",
         ["BEETLEBITE"] = "BOOTS",
         ["AB AETERNO"] = "BOOTS",
+        ["NIGHTWALKER"] = "BOOTS",
 
         ["BLACKHEART"] = "RING",
         ["DOEDRE'S DAMNING"] = "RING",
@@ -397,6 +423,11 @@ internal static class UniqueItemTypeLookup
         ["DEFIANCE OF DESTINY"] = "AMULET",
         ["IGNIFERIS"] = "AMULET",
         ["CHOIR OF THE STORM"] = "AMULET",
+        ["NIGHTHOWL"] = "AMULET",
+        ["DREADROAR"] = "AMULET",
+        ["BONEMELD"] = "AMULET",
+        ["VILE COMMUNION"] = "AMULET",
+        ["FELLFLIGHT"] = "AMULET",
 
         ["KEELHAUL"] = "BELT",
         ["MEGINORD'S GIRDLE"] = "BELT",
@@ -418,6 +449,39 @@ internal static class UniqueItemTypeLookup
         ["THE GNASHING SASH"] = "BELT",
         ["DARKNESS ENTHRONED"] = "BELT",
         ["SHAVRONNE'S SATCHEL"] = "BELT",
+        ["MOLTEN TENET"] = "BELT",
+        ["SOLERAI'S RADIANCE"] = "BELT",
+        ["SIEGEBREAKER"] = "BELT",
+
+        ["OLROTH'S RESOLVE"] = "FLASK",
+        ["LAVIANGA'S SPIRITS"] = "FLASK",
+        ["UHTRED'S CHALICE"] = "FLASK",
+        ["OPPORTUNITY"] = "FLASK",
+        ["BLOOD OF THE WARRIOR"] = "FLASK",
+
+        ["RITE OF PASSAGE"] = "CHARM",
+        ["THE FALL OF THE AXE"] = "CHARM",
+        ["NASCENT HOPE"] = "CHARM",
+        ["THE BLACK CAT"] = "CHARM",
+        ["FOR UTOPIA"] = "CHARM",
+        ["BEIRA'S ANGUISH"] = "CHARM",
+        ["VALAKO'S ROAR"] = "CHARM",
+        ["SANGUIS HEROUM"] = "CHARM",
+        ["NGAMAHU'S CHOSEN"] = "CHARM",
+        ["FORSAKEN BANGLE"] = "CHARM",
+        ["ARAKAALI'S GIFT"] = "CHARM",
+        ["BREATH OF THE MOUNTAINS"] = "CHARM",
+
+        ["THE ADORNED"] = "JEWEL",
+        ["FLESH CRUCIBLE"] = "JEWEL",
+        ["UNDYING HATE"] = "JEWEL",
+        ["AGAINST THE DARKNESS"] = "JEWEL",
+        ["GRAND SPECTRUM"] = "JEWEL",
+        ["FROM NOTHING"] = "JEWEL",
+        ["MEGALOMANIAC"] = "JEWEL",
+        ["HEART OF THE WELL"] = "JEWEL",
+        ["HEROIC TRAGEDY"] = "JEWEL",
+        ["PRISM OF BELIEF"] = "JEWEL",
     }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     public static string? TryGetCategory(string normalizedItemName)

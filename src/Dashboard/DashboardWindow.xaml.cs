@@ -1539,7 +1539,8 @@ public sealed partial class DashboardWindow : Window
         SetSlotText(DbgSlotRecognizeFull, slots, DebugMetricsCollector.SlotIndex.Recognize);
         SetSlotText(DbgSlotTsv, slots, DebugMetricsCollector.SlotIndex.TsvParse);
         SetSlotText(DbgSlotPost, slots, DebugMetricsCollector.SlotIndex.PostProcess);
-        _ = (DbgSlotCacheHitFull?.Text = snap.CacheHits > 0 ? $"{snap.CacheHits:N0}" : "—");
+        if (DbgSlotCacheHitFull is not null)
+            DbgSlotCacheHitFull.Text = snap.CacheHits > 0 ? $"{snap.CacheHits:N0}" : "—";
 
         // Toggle slot breakdown layout based on OCR backend.
         // Fall back to the combo box if the metrics snapshot hasn't updated yet.
@@ -1547,8 +1548,10 @@ public sealed partial class DashboardWindow : Window
         var backendFromCombo = (OcrBackendCombo.SelectedItem as string)?.ToLowerInvariant() ?? "";
         var isTesseract = backendFromSnapshot.Contains("tesseract", StringComparison.OrdinalIgnoreCase)
             || backendFromCombo.Contains("tesseract", StringComparison.OrdinalIgnoreCase);
-        _ = (SlotBreakdownCompact?.Visibility = isTesseract ? Visibility.Collapsed : Visibility.Visible);
-        _ = (SlotBreakdownFull?.Visibility = isTesseract ? Visibility.Visible : Visibility.Collapsed);
+        if (SlotBreakdownCompact is not null)
+            SlotBreakdownCompact.Visibility = isTesseract ? Visibility.Collapsed : Visibility.Visible;
+        if (SlotBreakdownFull is not null)
+            SlotBreakdownFull.Visibility = isTesseract ? Visibility.Visible : Visibility.Collapsed;
 
         // Check PoE2 foreground directly so the status updates independently of OCR capture timing.
         var isForeground = false;
@@ -1790,7 +1793,24 @@ public sealed partial class DashboardWindow : Window
             lines[i] = $"{entry.Timestamp:HH:mm:ss.fff}  {entry.MessageText}{count}";
         }
         var body = string.Join(Environment.NewLine, lines);
-        Clipboard.SetText(header + body);
+        var text = header + body;
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                Clipboard.SetDataObject(text, copy: true);
+                return;
+            }
+            catch (ExternalException)
+            {
+                if (attempt == 2)
+                {
+                    try { Clipboard.SetDataObject(text, copy: false); } catch (ExternalException) { }
+                    return;
+                }
+                Thread.Sleep(25);
+            }
+        }
     }
 
     private async Task LoadLeaguesAsync()
@@ -2371,6 +2391,7 @@ public sealed partial class DashboardWindow : Window
         PricingSourceCombo.Items.Clear();
         _ = PricingSourceCombo.Items.Add("poe2scout");
         _ = PricingSourceCombo.Items.Add("poe.ninja");
+        _ = PricingSourceCombo.Items.Add("ggg");
         PricingSourceCombo.SelectedIndex = 0;
     }
 
@@ -2435,11 +2456,39 @@ public sealed class LogEntryViewModel : INotifyPropertyChanged
     public Brush? ForegroundBrush { get; set; }
     public Microsoft.Extensions.Logging.LogLevel LogLevel { get; set; }
 
-    public string TimestampText { get; set { field = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TimestampText))); } } = "";
+    private string _timestampText = "";
+    private string _messageText = "";
+    private string _countText = "";
 
-    public string MessageText { get; set { field = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(MessageText))); } } = "";
+    public string TimestampText
+    {
+        get => _timestampText;
+        set
+        {
+            _timestampText = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TimestampText)));
+        }
+    }
 
-    public string CountText { get; set { field = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CountText))); } } = "";
+    public string MessageText
+    {
+        get => _messageText;
+        set
+        {
+            _messageText = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(MessageText)));
+        }
+    }
+
+    public string CountText
+    {
+        get => _countText;
+        set
+        {
+            _countText = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CountText)));
+        }
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

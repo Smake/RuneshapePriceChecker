@@ -23,6 +23,7 @@ public sealed class PricingCacheRefreshWorker(
         var refreshCts = new CancellationTokenSource();
         var lastPricingSource = _options.CurrentValue.PricingSource;
         var lastLeague = _options.CurrentValue.League;
+        var lastCxFallback = _options.CurrentValue.EnableCurrencyExchangeFallback;
 
         // When the PoE2 config file language changes, reload translations immediately
         // so OCR-detected items don't return N/A while waiting for the next refresh cycle.
@@ -33,9 +34,11 @@ public sealed class PricingCacheRefreshWorker(
             lock (refreshLock)
             {
                 if (string.Equals(updated.PricingSource, lastPricingSource, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(updated.League, lastLeague, StringComparison.OrdinalIgnoreCase)) return;
+                    && string.Equals(updated.League, lastLeague, StringComparison.OrdinalIgnoreCase)
+                    && updated.EnableCurrencyExchangeFallback == lastCxFallback) return;
                 lastPricingSource = updated.PricingSource;
                 lastLeague = updated.League;
+                lastCxFallback = updated.EnableCurrencyExchangeFallback;
                 refreshCts.Cancel();
             }
         });

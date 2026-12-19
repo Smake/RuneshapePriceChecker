@@ -23,5 +23,6 @@
   <ItemGroup>
     <Compile Remove="OcrPricingSimulator\**\*.cs" />
     <Compile Remove="UpdateTestServer\**\*.cs" />
+    <Compile Remove="CrashSimulator\**\*.cs" />
   </ItemGroup>
 </Project>

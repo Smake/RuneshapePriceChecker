@@ -693,7 +693,7 @@ function Invoke-PhaseB {
 
     # B10a: Price cache refresh (poe2scout)
     Stop-App; Clear-OldLogs
-    Write-Config '{"App":{"LogLevel":"Debug"},"Window":{"InitialSetupComplete":true},"OCR":{"SaveDebugImages":false,"Language":"eng"},"Update":{"AutoUpdate":false},"Pricing":{"PricingSource":"poe2scout","League":"Runes of Aldur"}}'
+    Write-Config '{"App":{"LogLevel":"Debug"},"Window":{"InitialSetupComplete":true},"OCR":{"SaveDebugImages":false,"Language":"eng"},"Update":{"AutoUpdate":false},"Pricing":{"PricingSource":"poe2scout","League":"Conquerors of Wraeclast"}}'
     $proc = Launch-App-Visible; Wait-ForApp 5000 | Out-Null
     $cached = Wait-ForLog "Pricing cache refreshed|Fetched.*price rows" 10000
     Report-Result "B10a: Poe2Scout cache" $cached $(if ($cached) { "Refreshed" } else { "Not in log" })
@@ -701,7 +701,7 @@ function Invoke-PhaseB {
 
     # B10b: Poe.ninja pricing source
     Stop-App; Clear-OldLogs
-    Write-Config '{"App":{"LogLevel":"Debug"},"Window":{"InitialSetupComplete":true},"OCR":{"SaveDebugImages":false,"Language":"eng"},"Update":{"AutoUpdate":false},"Pricing":{"PricingSource":"poe.ninja","League":"Runes of Aldur"}}'
+    Write-Config '{"App":{"LogLevel":"Debug"},"Window":{"InitialSetupComplete":true},"OCR":{"SaveDebugImages":false,"Language":"eng"},"Update":{"AutoUpdate":false},"Pricing":{"PricingSource":"poe.ninja","League":"Conquerors of Wraeclast"}}'
     $proc = Launch-App-Visible; Wait-ForApp 5000 | Out-Null
     $cached = Wait-ForLog "Pricing cache refreshed|Fetched.*price rows|Poe.ninja" 10000
     Report-Result "B10b: PoeNinja cache" $cached $(if ($cached) { "Refreshed" } else { "Not in log" })

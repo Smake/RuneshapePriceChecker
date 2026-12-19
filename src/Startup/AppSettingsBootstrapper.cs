@@ -26,7 +26,7 @@ public static class AppSettingsBootstrapper
     },
     "Pricing": {
         "PricingSource": "poe2scout",
-        "League": "Runes of Aldur",
+        "League": "Conquerors of Wraeclast",
         "AutoPriceThresholds": true,
         "RedThreshold": 0.5,
         "OrangeThreshold": 1.0,
@@ -34,7 +34,10 @@ public static class AppSettingsBootstrapper
         "DisplayCurrency": "exalt",
         "TradeVolumeWarning": true,
         "TradeVolumeMatchColor": true,
-        "TradeVolumeBanner": true
+        "TradeVolumeBanner": true,
+        "EnableCurrencyExchangeFallback": true,
+        "EnableTrade2Fallback": true,
+        "PoeSessionId": null
     },
     "OCR": {
         "Language": "eng",
@@ -234,6 +237,20 @@ public static class AppSettingsBootstrapper
             renamed = true;
         }
 
+        // Migrate ended challenge leagues to the current challenge league
+        if (existing["Pricing"] is JsonObject pricingObj &&
+            pricingObj["League"] is JsonValue leagueVal &&
+            leagueVal.TryGetValue<string>(out var configuredLeague) &&
+            !string.IsNullOrWhiteSpace(configuredLeague))
+        {
+            var migratedLeague = TryMigrateEndedLeague(configuredLeague);
+            if (migratedLeague is not null)
+            {
+                pricingObj["League"] = migratedLeague;
+                renamed = true;
+            }
+        }
+
         // Remove stale Changelog.Body key (changelog is now fetched live from GitHub)
         if (existing["Changelog"] is JsonObject changelog)
         {
@@ -248,6 +265,33 @@ public static class AppSettingsBootstrapper
             var merged = existing.ToJsonString(new() { WriteIndented = true });
             File.WriteAllText(appSettingsPath, merged + Environment.NewLine, Encoding.UTF8);
         }
+    }
+
+    private static readonly HashSet<string> EndedChallengeLeagues = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Runes of Aldur",
+        "Forbidden Rites",
+        "Fate of the Vaal",
+        "Rise of the Abyssal",
+        "Dawn of the Hunt",
+    };
+
+    private static readonly HashSet<string> EndedHcChallengeLeagues = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "HC Runes of Aldur",
+        "HC Forbidden Rites",
+        "HC Fate of the Vaal",
+        "HC Rise of the Abyssal",
+        "HC Dawn of the Hunt",
+    };
+
+    internal static string? TryMigrateEndedLeague(string league)
+    {
+        if (EndedChallengeLeagues.Contains(league))
+            return "Conquerors of Wraeclast";
+        if (EndedHcChallengeLeagues.Contains(league))
+            return "HC Conquerors of Wraeclast";
+        return null;
     }
 
     private static bool RenameKey(JsonNode node, string oldKey, string newKey)

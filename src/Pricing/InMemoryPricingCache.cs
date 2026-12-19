@@ -7,12 +7,30 @@ using RuneshapePriceChecker.Contracts;
 
 namespace RuneshapePriceChecker.Pricing;
 
-public sealed class InMemoryPricingCache(
-    IPricingSource pricingSource,
-    IOptionsMonitor<PricingCacheOptions> pricingOptions,
-    ILogger<InMemoryPricingCache> logger,
-    ItemNameTranslator? translator = null)
+public sealed class InMemoryPricingCache
 {
+    private readonly IPricingSource _pricingSource;
+    private readonly IOptionsMonitor<PricingCacheOptions> _pricingOptions;
+    private readonly ILogger<InMemoryPricingCache> _logger;
+    private readonly ItemNameTranslator? _translator;
+    private readonly Trade2FallbackClient? _trade2Fallback;
+
+    public InMemoryPricingCache(
+        IPricingSource pricingSource,
+        IOptionsMonitor<PricingCacheOptions> pricingOptions,
+        ILogger<InMemoryPricingCache> logger,
+        ItemNameTranslator? translator = null,
+        Trade2FallbackClient? trade2Fallback = null)
+    {
+        _pricingSource = pricingSource;
+        _pricingOptions = pricingOptions;
+        _logger = logger;
+        _translator = translator;
+        _trade2Fallback = trade2Fallback;
+        if (_trade2Fallback is not null)
+            _trade2Fallback.PriceResolved += OnTrade2PriceResolved;
+    }
+
     private readonly ConcurrentDictionary<string, decimal> _exactPrices = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, decimal> _fallbackPrices = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (decimal MinChaos, decimal MaxChaos)> _uniqueCategoryRanges = new(StringComparer.OrdinalIgnoreCase);
@@ -29,20 +47,23 @@ public sealed class InMemoryPricingCache(
     private long _revision;
     private readonly object _cacheSync = new();
 
-    public bool IsReady => _ready && string.Equals(_loadedLeague, pricingOptions.CurrentValue.League, StringComparison.OrdinalIgnoreCase);
+    public bool IsReady => _ready && string.Equals(_loadedLeague, _pricingOptions.CurrentValue.League, StringComparison.OrdinalIgnoreCase);
     public string? ActivePricingSource => IsReady ? _activePricingSource : null;
     public long Revision => Interlocked.Read(ref _revision);
+    public long CacheVersion => Revision;
+
+    private void OnTrade2PriceResolved() => Interlocked.Increment(ref _revision);
 
     public void SetOcrLanguage(string language)
     {
         ArgumentNullException.ThrowIfNull(language);
-        if (translator is null) return;
+        if (_translator is null) return;
         lock (_cacheSync)
         {
-            var changed = !string.Equals(translator.LoadedLanguage, language, StringComparison.OrdinalIgnoreCase) || !translator.IsLoaded;
-            translator.SetLanguage(language);
-            if (!translator.IsLoaded && !language.Equals("eng", StringComparison.OrdinalIgnoreCase))
-                translator.LoadAsync(language, CancellationToken.None).GetAwaiter().GetResult();
+            var changed = !string.Equals(_translator.LoadedLanguage, language, StringComparison.OrdinalIgnoreCase) || !_translator.IsLoaded;
+            _translator.SetLanguage(language);
+            if (!_translator.IsLoaded && !language.Equals("eng", StringComparison.OrdinalIgnoreCase))
+                _translator.LoadAsync(language, CancellationToken.None).GetAwaiter().GetResult();
             if (changed) _ = Interlocked.Increment(ref _revision);
         }
     }
@@ -53,6 +74,32 @@ public sealed class InMemoryPricingCache(
     private static readonly Regex TrailingLevelNumber = new("\\s+LEVEL\\s+(?<level>\\d+)$", RegexOptions.Compiled);
     private static readonly Regex TrailingLevel = new("\\s+LEVEL\\s+\\d+$", RegexOptions.Compiled);
     private static readonly Regex TrailingOrb = new("\\s+ORB$", RegexOptions.Compiled);
+
+    private static readonly Regex SkillOrSupportNormalizedPrefix = new("^(?:SKILL|SUPPORT)(?:\\s+LEVEL\\s+\\d+)?\\s+", RegexOptions.Compiled);
+
+    public bool IsLookupPending(string itemName)
+    {
+        if (_trade2Fallback is not { IsEnabled: true })
+            return false;
+        var translated = _translator?.ToEnglish(itemName) ?? itemName;
+        return _trade2Fallback.IsLookupPending(translated);
+    }
+
+    internal decimal ResolveCurrencyChaosValue(string currencyName)
+    {
+        var normalized = Normalize(currencyName);
+        if (string.IsNullOrWhiteSpace(normalized))
+            return 0m;
+
+        if (normalized is "CHAOS" or "CHAOS ORB")
+            return 1m;
+        if (normalized is "DIVINE" or "DIVINE ORB" && _divineOrbChaosValue > 0m)
+            return _divineOrbChaosValue;
+        if (normalized is "EXALTED" or "EXALTED ORB" && _exaltedOrbChaosValue > 0m)
+            return _exaltedOrbChaosValue;
+
+        return _exactPrices.TryGetValue(normalized, out var chaos) && chaos > 0m ? chaos : 0m;
+    }
 
     public PriceQuote? TryGetPriceQuote(string itemName) => TryGetPriceQuote(itemName, 1);
 
@@ -66,24 +113,27 @@ public sealed class InMemoryPricingCache(
     {
         if (!IsReady) return null;
         var clampedQuantity = Math.Max(1, quantity);
-        var translatedName = translator?.ToEnglish(itemName) ?? itemName;
+        var translatedName = _translator?.ToEnglish(itemName) ?? itemName;
         var keys = BuildLookupCandidates(translatedName);
-        logger.LogTrace("PriceLookup: '{Name}' translated='{T}' keys=[{Keys}]", itemName, translatedName, string.Join(", ", keys));
+        _logger.LogTrace("PriceLookup: '{Name}' translated='{T}' keys=[{Keys}]", itemName, translatedName, string.Join(", ", keys));
         foreach (var key in keys)
         {
             var quote = TryGetPriceQuoteForKey(key, clampedQuantity);
             if (quote is not null)
             {
-                logger.LogTrace("PriceLookup: '{Name}' matched key '{Key}' -> {Label}", itemName, key, quote.Label);
+                _logger.LogTrace("PriceLookup: '{Name}' matched key '{Key}' -> {Label}", itemName, key, quote.Label);
                 return quote;
             }
         }
 
+        if (TryResolveSkillOrSupportExact(keys, clampedQuantity, out var prefixedGemQuote))
+            return prefixedGemQuote;
+
         if (itemName.StartsWith("Unique ", StringComparison.OrdinalIgnoreCase))
         {
-            if (logger.IsEnabled(LogLevel.Debug))
+            if (_logger.IsEnabled(LogLevel.Debug))
             {
-                logger.LogDebug("Quote: {Count} fail '{Name}'", keys.Length, itemName);
+                _logger.LogDebug("Quote: {Count} fail '{Name}'", keys.Length, itemName);
             }
         }
 
@@ -114,7 +164,54 @@ public sealed class InMemoryPricingCache(
             }
         }
 
+        // Trade2 API fallback (works anonymously for Runeforged Skill/Support Gems & unindexed runes)
+        if (_trade2Fallback is { IsEnabled: true })
+        {
+            if (_trade2Fallback.TryGetCachedPrice(translatedName, out var trade2Chaos, out var trade2Count))
+            {
+                var totalChaos = trade2Chaos * clampedQuantity;
+                return new PriceQuote(FormatAmount(totalChaos), totalChaos, false)
+                {
+                    MatchDetail = $"trade2: {translatedName}={FormatAmount(trade2Chaos)}",
+                    VolumeLevel = GetVolumeLevel(trade2Count),
+                    CurrentQuantity = trade2Count
+                };
+            }
+
+            _ = _trade2Fallback.QueueLookupIfEligible(translatedName, ResolveCurrencyChaosValue);
+        }
+
         return null;
+    }
+
+    private bool TryResolveSkillOrSupportExact(string[] keys, int quantity, out PriceQuote? quote)
+    {
+        quote = null;
+        foreach (var key in keys)
+        {
+            var match = SkillOrSupportNormalizedPrefix.Match(key);
+            if (!match.Success)
+                continue;
+
+            var stripped = key[match.Length..].Trim();
+            if (string.IsNullOrWhiteSpace(stripped))
+                continue;
+
+            if (_exactPrices.TryGetValue(stripped, out var exactChaos))
+            {
+                var totalChaos = exactChaos * quantity;
+                var hasQty = _itemQuantities.TryGetValue(stripped, out var qty);
+                quote = new PriceQuote(FormatAmount(totalChaos), totalChaos, false)
+                {
+                    MatchDetail = $"exact(gem): {stripped}={FormatAmount(exactChaos)}",
+                    VolumeLevel = hasQty ? GetVolumeLevel(qty) : VolumeLevel.Normal,
+                    CurrentQuantity = hasQty ? qty : null
+                };
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static VolumeLevel GetVolumeLevel(int qty) => qty switch
@@ -269,12 +366,12 @@ public sealed class InMemoryPricingCache(
 
     public async Task RefreshAsync(CancellationToken cancellationToken)
     {
-        var league = pricingOptions.CurrentValue.League;
+        var league = _pricingOptions.CurrentValue.League;
         if (!string.Equals(_loadedLeague, league, StringComparison.OrdinalIgnoreCase))
             _ready = false;
-        var latest = await pricingSource.FetchPricesAsync(league, cancellationToken).ConfigureAwait(false);
+        var latest = await _pricingSource.FetchPricesAsync(league, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        if (!string.Equals(league, pricingOptions.CurrentValue.League, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(league, _pricingOptions.CurrentValue.League, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("The league changed while prices were being fetched.");
 
         lock (_cacheSync)
@@ -296,7 +393,7 @@ public sealed class InMemoryPricingCache(
                 // Diagnostic: log UNCUT SKILL GEM price keys to verify level matching
                 if (normalized.StartsWith("UNCUT SKILL GEM", StringComparison.OrdinalIgnoreCase))
                 {
-                    logger.LogTrace("PriceKey: raw='{Raw}' normalized='{Norm}' value={Val}", pair.Key, normalized, pair.Value);
+                    _logger.LogTrace("PriceKey: raw='{Raw}' normalized='{Norm}' value={Val}", pair.Key, normalized, pair.Value);
                 }
 
                 if (latest.ItemQuantities is not null && latest.ItemQuantities.TryGetValue(pair.Key, out var qty))
@@ -407,7 +504,9 @@ public sealed class InMemoryPricingCache(
             allMin = allMin.HasValue ? Math.Min(allMin.Value, MinChaos) : MinChaos;
             allMax = allMax.HasValue ? Math.Max(allMax.Value, MaxChaos) : MaxChaos;
 
-            var isRing = key.Contains("RING", StringComparison.OrdinalIgnoreCase);
+            var isRing = key.Contains("RING", StringComparison.OrdinalIgnoreCase) &&
+                         !key.Contains("RINGMAIL", StringComparison.OrdinalIgnoreCase) &&
+                         !key.Contains("STRING", StringComparison.OrdinalIgnoreCase);
             var isAmulet = key.Contains("AMULET", StringComparison.OrdinalIgnoreCase);
             var isBelt = key.Contains("BELT", StringComparison.OrdinalIgnoreCase) || key.Contains("SASH", StringComparison.OrdinalIgnoreCase);
 
@@ -469,33 +568,33 @@ public sealed class InMemoryPricingCache(
         if (jewelleryMin.HasValue && jewelleryMax.HasValue)
         {
             _uniqueCategoryRanges["UNIQUE JEWELLERY"] = (jewelleryMin.Value, jewelleryMax.Value);
-            logger.LogDebug("Added UNIQUE JEWELLERY range: {Min:F1}-{Max:F1}", jewelleryMin.Value, jewelleryMax.Value);
+            _logger.LogDebug("Added UNIQUE JEWELLERY range: {Min:F1}-{Max:F1}", jewelleryMin.Value, jewelleryMax.Value);
         }
         if (bodyMin.HasValue && bodyMax.HasValue)
         {
             _uniqueCategoryRanges["UNIQUE BODY ARMOUR"] = (bodyMin.Value, bodyMax.Value);
             _uniqueCategoryRanges["UNIQUE BODY ARMOR"] = (bodyMin.Value, bodyMax.Value);
-            logger.LogDebug("Added UNIQUE BODY ARMOUR range: {Min:F1}-{Max:F1}", bodyMin.Value, bodyMax.Value);
+            _logger.LogDebug("Added UNIQUE BODY ARMOUR range: {Min:F1}-{Max:F1}", bodyMin.Value, bodyMax.Value);
         }
         if (helmetMin.HasValue && helmetMax.HasValue)
         {
             _uniqueCategoryRanges["UNIQUE HELMET"] = (helmetMin.Value, helmetMax.Value);
-            logger.LogDebug("Added UNIQUE HELMET range: {Min:F1}-{Max:F1}", helmetMin.Value, helmetMax.Value);
+            _logger.LogDebug("Added UNIQUE HELMET range: {Min:F1}-{Max:F1}", helmetMin.Value, helmetMax.Value);
         }
         if (glovesMin.HasValue && glovesMax.HasValue)
         {
             _uniqueCategoryRanges["UNIQUE GLOVES"] = (glovesMin.Value, glovesMax.Value);
-            logger.LogDebug("Added UNIQUE GLOVES range: {Min:F1}-{Max:F1}", glovesMin.Value, glovesMax.Value);
+            _logger.LogDebug("Added UNIQUE GLOVES range: {Min:F1}-{Max:F1}", glovesMin.Value, glovesMax.Value);
         }
         if (bootsMin.HasValue && bootsMax.HasValue)
         {
             _uniqueCategoryRanges["UNIQUE BOOTS"] = (bootsMin.Value, bootsMax.Value);
-            logger.LogDebug("Added UNIQUE BOOTS range: {Min:F1}-{Max:F1}", bootsMin.Value, bootsMax.Value);
+            _logger.LogDebug("Added UNIQUE BOOTS range: {Min:F1}-{Max:F1}", bootsMin.Value, bootsMax.Value);
         }
         if (weaponMin.HasValue && weaponMax.HasValue)
         {
             _uniqueCategoryRanges["UNIQUE WEAPON"] = (weaponMin.Value, weaponMax.Value);
-            logger.LogDebug("Added UNIQUE WEAPON range: {Min:F1}-{Max:F1}", weaponMin.Value, weaponMax.Value);
+            _logger.LogDebug("Added UNIQUE WEAPON range: {Min:F1}-{Max:F1}", weaponMin.Value, weaponMax.Value);
         }
     }
 
@@ -503,7 +602,7 @@ public sealed class InMemoryPricingCache(
     {
         var upper = baseType.ToUpperInvariant();
 
-        if (upper.Contains("RING"))
+        if (upper.Contains("RING") && !upper.Contains("RINGMAIL") && !upper.Contains("STRING"))
             return "RING";
 
         if (upper.Contains("AMULET"))
@@ -515,7 +614,16 @@ public sealed class InMemoryPricingCache(
         if (upper.Contains("BELT") || upper.Contains("SASH"))
             return "BELT";
 
-        if (upper.Contains("SHIELD"))
+        if (upper.Contains("CHARM"))
+            return "CHARM";
+
+        if (upper.Contains("FLASK"))
+            return "FLASK";
+
+        if (upper.Contains("BUCKLER"))
+            return "BUCKLER";
+
+        if ((upper.Contains("SHIELD") && !upper.Contains("SHIELDED")) || upper.Contains("TARGE"))
             return "SHIELD";
 
         if (upper.Contains("FOCUS"))
@@ -528,36 +636,44 @@ public sealed class InMemoryPricingCache(
             upper.Contains("HELM") || upper.Contains("SALLET") || upper.Contains("BURGONET") || upper.Contains("COWL") ||
             upper.Contains("VISAGE") || upper.Contains("PELT") || upper.Contains("VEIL") || upper.Contains("BROW") ||
             upper.Contains("CREST") || upper.Contains("NOUS") || upper.Contains("CIRCLET") || upper.Contains("BASCINET") ||
-            upper.Contains("GREATHELM") || upper.Contains("CASQUE") || upper.Contains("FACEGUARD"))
+            upper.Contains("GREATHELM") || upper.Contains("CASQUE") || upper.Contains("FACEGUARD") ||
+            upper.Contains("CAP") || upper.Contains("TIARA"))
             return "HELMET";
 
         if (upper.Contains("GLOVES") || upper.Contains("MITTS") || upper.Contains("GAUNTLETS") || upper.Contains("MITT") ||
             upper.Contains("GRASP") || upper.Contains("FIST") || upper.Contains("GRIP") || upper.Contains("BRACER") ||
-            upper.Contains("VAMBRACE") || upper.Contains("BINDING"))
+            upper.Contains("VAMBRACE") || upper.Contains("BINDING") || upper.Contains("CUFFS") || upper.Contains("WRAPS"))
             return "GLOVES";
 
         if (upper.Contains("BOOTS") || upper.Contains("SHOES") || upper.Contains("GREAVES") || upper.Contains("SLIPPERS") ||
             upper.Contains("BOOT") || upper.Contains("SOLE") || upper.Contains("TREAD") || upper.Contains("SABATON") ||
-            upper.Contains("SANDALS") || upper.Contains("CLOGS") || upper.Contains("STRIDE") || upper.Contains("FOOT"))
+            upper.Contains("SANDALS") || upper.Contains("CLOGS") || (upper.Contains("STRIDE") && !upper.Contains("STRIDER")) ||
+            upper.Contains("FOOT") || upper.Contains("CUISSES") || upper.Contains("LEGGINGS"))
             return "BOOTS";
 
         if (upper.Contains("ROBE") || upper.Contains("GARMENT") || upper.Contains("PLATE") || upper.Contains("VEST") ||
-            upper.Contains("COAT") || upper.Contains("JACKET") || upper.Contains("TUNIC") || upper.Contains("WRAP") ||
-            upper.Contains("CASSOCK") || upper.Contains("CUIRASS") || upper.Contains("HAUBERK") || upper.Contains("BRIGANDINE") ||
+            upper.Contains("COAT") || upper.Contains("JACKET") || upper.Contains("TUNIC") || upper.Contains("CASSOCK") ||
+            upper.Contains("CUIRASS") || upper.Contains("HAUBERK") || upper.Contains("BRIGANDINE") ||
             upper.Contains("GAMBESON") || upper.Contains("DOUBLET") || upper.Contains("JERKIN") || upper.Contains("GARB") ||
             upper.Contains("RAIMENT") || upper.Contains("MANTLE") || upper.Contains("CHAINMAIL") || upper.Contains("SCALEMAIL") ||
-            upper.Contains("RINGMAIL") || upper.Contains("CHESTPIECE") || upper.Contains("LEATHERVEST"))
+            upper.Contains("RINGMAIL") || upper.Contains("CHESTPIECE") || upper.Contains("LEATHERVEST") ||
+            upper.Contains("VESTMENTS") || upper.Contains("REGALIA") || upper.Contains("ARMOUR") || upper.Contains("MAIL"))
             return "BODY ARMOUR";
 
         if (upper.Contains("SWORD") || upper.Contains("AXE") || upper.Contains("BOW") || upper.Contains("WAND") ||
             upper.Contains("STAFF") || upper.Contains("DAGGER") || upper.Contains("MACE") || upper.Contains("SCEPTRE") ||
             upper.Contains("CLAW") || upper.Contains("FLAIL") || upper.Contains("HAMMER") || upper.Contains("SPEAR") ||
             upper.Contains("ROD") || upper.Contains("LANCE") || upper.Contains("PIKE") || upper.Contains("CROSSBOW") ||
-            upper.Contains("BLADE") || upper.Contains("SHANK") || upper.Contains("HATCHET") || upper.Contains("FORK") ||
-            upper.Contains("MAUL") || upper.Contains("GREATSWORD") || upper.Contains("LONGSWORD") || upper.Contains("RAPIER") ||
-            upper.Contains("SABRE") || upper.Contains("SICKLE") || upper.Contains("SCYTHE") || upper.Contains("CLUB") ||
-            upper.Contains("WARHAMMER") || upper.Contains("QUARTERSTAFF") || upper.Contains("SHORTSWORD"))
+            upper.Contains("BLADE") || upper.Contains("SHANK") || upper.Contains("KNIFE") || upper.Contains("HATCHET") ||
+            upper.Contains("FORK") || upper.Contains("MAUL") || upper.Contains("GREATSWORD") || upper.Contains("LONGSWORD") ||
+            upper.Contains("RAPIER") || upper.Contains("SABRE") || upper.Contains("SICKLE") || upper.Contains("SCYTHE") ||
+            upper.Contains("CLUB") || upper.Contains("WARHAMMER") || upper.Contains("QUARTERSTAFF") ||
+            upper.Contains("SHORTSWORD") || upper.Contains("WARPICK"))
             return "WEAPON";
+
+        if (upper.Contains("JEWEL") || upper.Contains("DIAMOND") || upper.Contains("RUBY") ||
+            upper.Contains("EMERALD") || upper.Contains("SAPPHIRE"))
+            return "JEWEL";
 
         return null;
     }
@@ -621,18 +737,16 @@ public sealed class InMemoryPricingCache(
 
     private bool TryResolveUniqueCategoryRange(string normalizedItemName, out (decimal MinChaos, decimal MaxChaos) range)
     {
-        range = default;
-
         if (_uniqueCategoryRanges.TryGetValue(normalizedItemName, out range))
         {
-            logger.LogDebug("UniqueRange: hit '{Key}' {Min:F1}-{Max:F1}", normalizedItemName, range.MinChaos, range.MaxChaos);
+            _logger.LogDebug("UniqueRange: hit '{Key}' {Min:F1}-{Max:F1}", normalizedItemName, range.MinChaos, range.MaxChaos);
             return true;
         }
 
         foreach (var candidate in ItemNameParser.BuildUniqueCategoryLookupCandidates(normalizedItemName))
         {
             var normalizedCandidate = Normalize(candidate);
-            logger.LogDebug("UniqueRange: '{Key}'->'{Norm}'={Found}", normalizedItemName, normalizedCandidate, _uniqueCategoryRanges.ContainsKey(normalizedCandidate));
+            _logger.LogDebug("UniqueRange: '{Key}'->'{Norm}'={Found}", normalizedItemName, normalizedCandidate, _uniqueCategoryRanges.ContainsKey(normalizedCandidate));
             if (_uniqueCategoryRanges.TryGetValue(normalizedCandidate, out range))
             {
                 return true;
@@ -648,7 +762,7 @@ public sealed class InMemoryPricingCache(
             chaosValue,
             _divineOrbChaosValue,
             _exaltedOrbChaosValue,
-            pricingOptions.CurrentValue.DisplayCurrency);
+            _pricingOptions.CurrentValue.DisplayCurrency);
     }
 
     public static string Normalize(string? value)
