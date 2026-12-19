@@ -8,15 +8,15 @@ namespace RuneshapePriceChecker.Pricing;
 public static class ItemNameParser
 {
     private static readonly Regex MultiWhitespace = StrComp.MultiWhitespace;
-    private static readonly Regex QuantityPrefixWithX = new("^(?<quantity>\\d+|[AaIiLlTt|Oo0])\\s*[xX]\\s+(?<name>.+)$", RegexOptions.Compiled);
-    private static readonly Regex QuantityPrefixWithoutX = new("^(?<quantity>\\d+|[IiLl|Oo0])\\s+(?<name>.+)$", RegexOptions.Compiled);
+    private static readonly Regex QuantityPrefixWithX = new("^(?<quantity>(?:[0-9IiLl|Oo]+|[AaTt]))\\s*[xX]\\s+(?<name>.+)$", RegexOptions.Compiled);
+    private static readonly Regex QuantityPrefixWithoutX = new("^(?<quantity>(?:\\d+|[IiLl|Oo0]|(?=\\S*\\d)[0-9IiLl|Oo]{2,}))\\s+(?<name>.+)$", RegexOptions.Compiled);
     private static readonly Regex LeadingQuantityEchoToken = new("^(?:[xX]+(?:\\s+[xX]+)*\\s+)(?<name>.+)$", RegexOptions.Compiled);
     private static readonly Regex IsolatedImToken = new("(?<=\\s)im(?=\\s)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex TieredOrb = new("^(?:GREATER|PERFECT)\\s+(ORB OF .+)$", RegexOptions.Compiled);
     private static readonly Regex TieredRune = new("^(?:GREATER|PERFECT)\\s+(.+\\s+RUNE)$", RegexOptions.Compiled);
     private static readonly Regex LevelSuffix = new(@"\s+\S+\s*\d+[)\]]?\s*$", RegexOptions.Compiled);
     private static readonly Regex MisreadLevelNine = new(@"(?<prefix>\bLevel\s+)g(?=\s*[)\]]?\s*$)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-    private static readonly Regex QuantitySuffixWithX = new(@"^(?<name>.+)\s[xX]\s*(?<quantity>\d+|[AaIiLlTt|Oo0])\s*$", RegexOptions.Compiled);
+    private static readonly Regex QuantitySuffixWithX = new(@"^(?<name>.+)\s[xX]\s*(?<quantity>(?:[0-9IiLl|Oo]+|[AaTt]))\s*$", RegexOptions.Compiled);
     private static readonly Regex TrailingQuantityNumber = new(@"^(?<name>.+)\s+(?<quantity>\d+)\s*$", RegexOptions.Compiled);
     private static readonly Regex KoreanQuantitySuffix = new(@"^(?<name>.+?)\s+(?<quantity>\d+)\s*개\s*$", RegexOptions.Compiled);
     private static readonly Regex RussianQuantityPrefix = new(@"^(?<quantity>\d+)\s*шт\s+(?<name>.+)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -213,10 +213,28 @@ public static class ItemNameParser
         if (string.IsNullOrWhiteSpace(rawQuantity))
             return 1;
 
-        if (int.TryParse(rawQuantity, out var parsed) && parsed > 0)
+        var trimmed = rawQuantity.Trim();
+        if (int.TryParse(trimmed, out var parsed) && parsed > 0)
             return parsed;
 
-        return OcrQuantityTokenMap.TryGetValue(rawQuantity.Trim(), out var mapped) ? mapped : 1;
+        if (trimmed.Length == 1)
+            return OcrQuantityTokenMap.TryGetValue(trimmed, out var mapped) ? mapped : 1;
+
+        var digits = new char[trimmed.Length];
+        for (var i = 0; i < trimmed.Length; i++)
+        {
+            digits[i] = trimmed[i] switch
+            {
+                'I' or 'i' or 'l' or 'L' or '|' => '1',
+                'O' or 'o' => '0',
+                var c when char.IsAsciiDigit(c) => c,
+                _ => '\0'
+            };
+            if (digits[i] == '\0')
+                return 1;
+        }
+
+        return int.TryParse(digits, out var ocrParsed) && ocrParsed > 0 ? ocrParsed : 1;
     }
 
     public static string ApplyNormalizedWordSwaps(string normalizedUpperText)
