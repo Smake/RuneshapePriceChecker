@@ -1,0 +1,147 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create/update (e.g. 1.0.11)'
+        required: true
+        default: '1.0.11'
+        type: string
+      title:
+        description: 'Optional release title (defaults to tag)'
+        required: false
+        default: ''
+        type: string
+      prerelease:
+        description: 'Mark release as pre-release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Resolve release metadata
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_TITLE: ${{ inputs.title }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $tag = if ($env:EVENT_NAME -eq 'workflow_dispatch') { $env:INPUT_TAG.Trim() } else { $env:REF_NAME.Trim() }
+          if ($tag -notmatch '^v?\d+\.\d+\.\d+$') {
+            throw "Invalid release tag '$tag'. Expected format like 1.0.11 or v1.0.11."
+          }
+          $version = $tag.TrimStart('v', 'V')
+          $title = if (-not [string]::IsNullOrWhiteSpace($env:INPUT_TITLE)) { $env:INPUT_TITLE.Trim() } else { $tag }
+          "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+          "RELEASE_VERSION=$version" >> $env:GITHUB_ENV
+          "RELEASE_TITLE=$title" >> $env:GITHUB_ENV
+          Write-Host "Release tag=$tag version=$version title=$title"
+
+      - name: Ensure Inno Setup 6
+        shell: pwsh
+        run: |
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "Inno Setup 6 (ISCC.exe) not found at $iscc"
+          }
+          Write-Host "Found Inno Setup at $iscc"
+
+      - name: Publish single-file release, zip, and installer
+        shell: pwsh
+        run: |
+          dotnet publish RuneshapePriceChecker.csproj `
+            -c Release `
+            -r win-x64 `
+            -p:Version=$env:RELEASE_VERSION `
+            -p:SourceRevisionId=$env:GITHUB_SHA `
+            -p:SkipTest=true
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run Release unit tests
+        shell: pwsh
+        run: |
+          dotnet test tests/RuneshapePriceChecker.Tests.csproj `
+            -c Release `
+            --filter "Category!=NativeCrash" `
+            --verbosity minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Prepare release assets and notes
+        shell: pwsh
+        run: |
+          $zipPath = 'bin\Release\RuneshapePriceChecker.zip'
+          $installerPath = 'bin\Release\RuneshapePriceChecker-Installer.exe'
+          if (-not (Test-Path $zipPath)) { throw "Missing artifact: $zipPath" }
+          if (-not (Test-Path $installerPath)) { throw "Missing artifact: $installerPath" }
+
+          $zipHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash
+          $zipSize = (Get-Item $zipPath).Length
+          $instHash = (Get-FileHash $installerPath -Algorithm SHA256).Hash
+          $instSize = (Get-Item $installerPath).Length
+          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+
+          $notes = @(
+            "Automated GitHub Actions release built from ``$env:GITHUB_REPOSITORY`` commit ``$shortSha`` (synced with upstream ``Barragek0/RuneshapePriceChecker`` ``35bfe36``)."
+            ""
+            "### What's New (Fork Changes)"
+            "- **PoE2 1.0 league support**: default league updated to ``Conquerors of Wraeclast`` with automatic migration from ended challenge leagues."
+            "- **GGG Currency Exchange pricing**: official GGG Currency Exchange digest client (``""PricingSource"": ""ggg""``) and parallel fallback merging (``EnableCurrencyExchangeFallback``) for missing runes, Lineage Support Gems, Forgemarks, and Soul Cores."
+            "- **PoE2 Trade API fallback**: anonymous Trade2 fallback (``EnableTrade2Fallback``) with disk caching for non-exchange items such as ``Skill Level 20: ...`` and ``Support: ...`` Runeforged gems. Optional ``PoeSessionId`` supported and redacted from bug reports."
+            "- **Localization & unique categories**: Russian ``Умение``/``Навык``/``Поддержка`` prefix parsing, expanded ``unique-category-map.json`` (``DAGGER``, ``BUCKLER``, ``FLASK``, ``CHARM``, ``JEWEL``), and refreshed translation datasets (``ocr/translations/*.ndjson``)."
+            "- **Reliability & build fixes**: concurrent PoE2Scout fetching with circuit breaker after ``currency`` check, ``uniqueItemBaseTypes`` tracking, cache-version-aware re-rendering when Trade2 prices resolve, and excluded ``CrashSimulator\**\*.cs`` from the test project."
+            ""
+            "### Included Upstream Changes (``79e1318..35bfe36``)"
+            "- Separate controller and keyboard Runeshape panel detection & dual layout support (#37)"
+            "- Fail-fast pricing retry & alternate source fallback (``poe2scout`` ↔ ``poe.ninja``)"
+            "- Hide stale prices after failed league change"
+            "- Fix OCR misreading gem level ``9`` as ``g``"
+            "- Individual debug overlay element controls & hosted service activity metrics"
+            "- Hardened Sentry crash reporting"
+            ""
+            "### Assets & Verification"
+            "| File | Size (bytes) | SHA-256 |"
+            "|---|---:|---|"
+            "| ``RuneshapePriceChecker.zip`` | $zipSize | ``$zipHash`` |"
+            "| ``RuneshapePriceChecker-Installer.exe`` | $instSize | ``$instHash`` |"
+            ""
+            "- Self-contained single-file ``win-x64`` build (``Version=$env:RELEASE_VERSION``)."
+            "- Release unit tests passed (``Category!=NativeCrash``)."
+          ) -join "`n"
+
+          Set-Content -Path 'release-notes.md' -Value $notes -Encoding utf8
+          Write-Host "Prepared release-notes.md"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ env.RELEASE_TITLE }}
+          body_path: release-notes.md
+          prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || false }}
+          files: |
+            bin/Release/RuneshapePriceChecker.zip
+            bin/Release/RuneshapePriceChecker-Installer.exe
