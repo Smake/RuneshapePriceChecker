@@ -18,6 +18,7 @@ public sealed class PricingCacheRefreshWorker(
     private readonly IOptionsMonitor<PricingCacheOptions> _options = options;
     private string? _lastPricingSource;
     private string? _lastLeague;
+    private bool _lastCxFallback = true;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -31,13 +32,15 @@ public sealed class PricingCacheRefreshWorker(
         {
             var sourceChanged = !string.Equals(updated.PricingSource, _lastPricingSource, StringComparison.OrdinalIgnoreCase);
             var leagueChanged = !string.Equals(updated.League, _lastLeague, StringComparison.OrdinalIgnoreCase);
-            if (!sourceChanged && !leagueChanged)
+            var cxChanged = updated.EnableCurrencyExchangeFallback != _lastCxFallback;
+            if (!sourceChanged && !leagueChanged && !cxChanged)
                 return;
 
-            logger.LogDebug("Pricing config changed: source={Source} (changed={SrcChg}) league={League} (changed={LgChg})",
-                updated.PricingSource, sourceChanged, updated.League, leagueChanged);
+            logger.LogDebug("Pricing config changed: source={Source} (changed={SrcChg}) league={League} (changed={LgChg}) cx={Cx}",
+                updated.PricingSource, sourceChanged, updated.League, leagueChanged, updated.EnableCurrencyExchangeFallback);
             _lastPricingSource = updated.PricingSource;
             _lastLeague = updated.League;
+            _lastCxFallback = updated.EnableCurrencyExchangeFallback;
             try { refreshCts.Cancel(); }
             catch (ObjectDisposedException) { }
         });
@@ -56,6 +59,7 @@ public sealed class PricingCacheRefreshWorker(
                 cache.SetOcrLanguage(gameLang);
                 _lastPricingSource = _options.CurrentValue.PricingSource;
                 _lastLeague = _options.CurrentValue.League;
+                _lastCxFallback = _options.CurrentValue.EnableCurrencyExchangeFallback;
                 logger.LogInformation("Pricing cache refreshed at {Timestamp} (lang={Lang})", DateTimeOffset.UtcNow, gameLang);
 
                 delay = TimeSpan.FromMinutes(15);

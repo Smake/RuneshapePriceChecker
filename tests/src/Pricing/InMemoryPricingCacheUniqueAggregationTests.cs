@@ -147,6 +147,49 @@ public class InMemoryPricingCacheUniqueAggregationTests
         Assert.NotEqual("...", quote.Label);
     }
 
+    [Fact]
+    public async Task Refresh_TrickyBaseTypes_DoNotMisclassifySlots()
+    {
+        var snapshot = new PricingSnapshot(
+            ExactPrices: new Dictionary<string, decimal>(),
+            UniqueCategoryRanges: new Dictionary<string, (decimal, decimal)>
+            {
+                ["RINGMAIL GAUNTLETS UNIQUE"] = (10m, 10m),
+                ["SHIELDED HELM UNIQUE"] = (20m, 20m),
+                ["STRIDER VEST UNIQUE"] = (30m, 30m),
+                ["SPIRAL WRAPS UNIQUE"] = (40m, 40m),
+                ["DUALSTRING BOW UNIQUE"] = (50m, 50m),
+                ["ARRAY BUCKLER UNIQUE"] = (60m, 60m),
+                ["GLASS SHANK UNIQUE"] = (70m, 70m),
+            },
+            DivineOrbChaosValue: 150m,
+            ExaltedOrbChaosValue: 0m,
+            CurrencyMinChaos: 0m,
+            CurrencyMaxChaos: 0m,
+            UniqueItemBaseTypes: new Dictionary<string, string>
+            {
+                ["RINGMAIL GAUNTLETS UNIQUE"] = "Ringmail Gauntlets",
+                ["SHIELDED HELM UNIQUE"] = "Shielded Helm",
+                ["STRIDER VEST UNIQUE"] = "Strider Vest",
+                ["SPIRAL WRAPS UNIQUE"] = "Spiral Wraps",
+                ["DUALSTRING BOW UNIQUE"] = "Dualstring Bow",
+                ["ARRAY BUCKLER UNIQUE"] = "Array Buckler",
+                ["GLASS SHANK UNIQUE"] = "Glass Shank",
+            });
+
+        var cache = CreateCache(snapshot);
+        await cache.RefreshAsync(CancellationToken.None);
+
+        Assert.Null(cache.TryGetPriceQuote("Unique Ring"));
+        Assert.Null(cache.TryGetPriceQuote("Unique Shield"));
+        Assert.Null(cache.TryGetPriceQuote("Unique Boots"));
+        AssertPriceExists(cache, "Unique Gloves", isRange: true);
+        AssertPriceExists(cache, "Unique Helmet", isRange: true);
+        AssertPriceExists(cache, "Unique Body Armour", isRange: true);
+        AssertPriceExists(cache, "Unique Weapon", isRange: true);
+        AssertPriceExists(cache, "Unique Buckler", isRange: true);
+    }
+
     private InMemoryPricingCache CreateCache(PricingSnapshot snapshot)
     {
         var source = new SnapshotPricingSource(snapshot);

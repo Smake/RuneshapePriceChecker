@@ -10,7 +10,7 @@ public sealed class LeagueListService
     private static ILogger? _leagueLogger;
     public static void SetLogger(ILogger logger) => _leagueLogger = logger;
 
-    private static readonly string[] FallbackLeagues = ["Runes of Aldur", "Standard"];
+    private static readonly string[] FallbackLeagues = ["Conquerors of Wraeclast", "Standard"];
 
     public static Task<IReadOnlyList<string>> FetchLeaguesAsync(CancellationToken ct = default) =>
         FetchLeaguesAsync(null, ct);

@@ -227,8 +227,8 @@ public sealed class LeaguePricingWorker(
                     debugOverlay.RunInitialSetup();
                 }
 
-                // Skip all overlay work when snapshot content unchanged (same items, same positions)
-                var snapshotHash = ComputeSnapshotHash(snapshot);
+                // Skip all overlay work when snapshot content, capture region, and pricing cache version are unchanged
+                var snapshotHash = $"{ComputeSnapshotHash(snapshot)}:{pricingCache.CacheVersion}";
                 var renderedRegion = windowResolution.CurrentCaptureRegion;
                 if (snapshotHash == _lastSnapshotHash && renderedRegion == _lastRenderedRegion)
                 {
@@ -263,13 +263,18 @@ public sealed class LeaguePricingWorker(
                         var parsed = ParseItemAndQuantity(itemName);
                         parsedItems[i] = parsed;
                         var (normalizedItemName, quantity, level) = parsed;
-                        var englishName = translator?.ToEnglish(normalizedItemName) ?? normalizedItemName;
+                        var englishName = TranslateItemName(normalizedItemName, translator);
                         var priceName = level > 0 ? $"{englishName} (Level {level})" : englishName;
                         var quote = pricingCache.TryGetPriceQuote(priceName, quantity);
 
                         if (quote is null && (IsRareUniqueItem(normalizedItemName) || IsRareUniqueItem(englishName)))
                         {
                             quote = new PriceQuote("?", pricingOptions.CurrentValue.OrangeThreshold, false);
+                        }
+
+                        if (quote is null && pricingCache.IsLookupPending(priceName))
+                        {
+                            quote = new PriceQuote("...", -1m, false);
                         }
 
                         quote ??= new PriceQuote("N/A", -1m, false);
@@ -286,7 +291,10 @@ public sealed class LeaguePricingWorker(
                     }
                 }
 
-                var unpricedBanner = BuildUnpriceableBanner(snapshot.ItemNames, pricingOptions.CurrentValue.PricingSource, translator);
+                var unpricedNames = snapshot.ItemNames
+                    .Where(n => !prices.TryGetValue(n, out var q) || q is null || q.Label is "N/A")
+                    .ToList();
+                var unpricedBanner = BuildUnpriceableBanner(unpricedNames, pricingOptions.CurrentValue.PricingSource, translator);
 
                 // Check for low-volume items to build volume warning banner
                 var volumeLines = new List<string>();
@@ -402,6 +410,38 @@ public sealed class LeaguePricingWorker(
 
     private static Task<LeagueWindowSnapshot> StartSnapshotReadTask(OcrLeagueWindowReader reader, CancellationToken stoppingToken) =>
         Task.Run(reader.ReadSnapshot, stoppingToken);
+
+    private static readonly System.Text.RegularExpressions.Regex RussianSkillOrSupportPrefix = new(
+        @"^(?<kind>Умение|Навык|Поддержка)\s*(?:(?<lv1>\d+)\s*(?:уровня|ур\.?)|(?:уровня|ур\.?)\s*(?<lv2>\d+))?\s*[:;\.]?\s+(?<name>.+)$",
+        System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    private static string TranslateItemName(string normalizedItemName, ItemNameTranslator? translator)
+    {
+        if (translator is null || string.IsNullOrWhiteSpace(normalizedItemName))
+            return normalizedItemName;
+
+        var direct = translator.ToEnglish(normalizedItemName);
+        if (!string.Equals(direct, normalizedItemName, StringComparison.OrdinalIgnoreCase))
+            return direct;
+
+        var ruMatch = RussianSkillOrSupportPrefix.Match(normalizedItemName);
+        if (ruMatch.Success)
+        {
+            var rawTail = ruMatch.Groups["name"].Value.Trim();
+            var translatedTail = translator.ToEnglish(rawTail);
+            var kind = ruMatch.Groups["kind"].Value.StartsWith("Поддерж", StringComparison.OrdinalIgnoreCase)
+                ? "Support"
+                : "Skill";
+            var lvStr = ruMatch.Groups["lv1"].Success ? ruMatch.Groups["lv1"].Value
+                : ruMatch.Groups["lv2"].Success ? ruMatch.Groups["lv2"].Value
+                : null;
+            return !string.IsNullOrEmpty(lvStr)
+                ? $"{kind} Level {lvStr} {translatedTail}"
+                : $"{kind} {translatedTail}";
+        }
+
+        return direct;
+    }
 
     private static (string ItemName, int Quantity, int Level) ParseItemAndQuantity(string itemName)
     {

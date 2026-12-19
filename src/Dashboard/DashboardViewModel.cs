@@ -17,7 +17,7 @@ public sealed class DashboardViewModel(string configPath)
 
     public bool LogLevelChanged { get; private set; }
 
-    public string CurrentLeague { get; set; } = "Runes of Aldur";
+    public string CurrentLeague { get; set; } = "Conquerors of Wraeclast";
     public string PricingSource { get; set; } = "poe2scout";
     public string DisplayCurrency { get; set; } = "exalt";
     public decimal RedThreshold { get; set; } = 0.5m;
@@ -134,7 +134,7 @@ public sealed class DashboardViewModel(string configPath)
                 TradeVolumeWarning = pricing.Val("TradeVolumeWarning", true);
                 TradeVolumeMatchColor = pricing.Val("TradeVolumeMatchColor", true);
                 TradeVolumeBanner = pricing.Val("TradeVolumeBanner", true);
-                CurrentLeague = pricing.Str("League", "Runes of Aldur");
+                CurrentLeague = pricing.Str("League", "Conquerors of Wraeclast");
                 PricingSource = pricing.Str("PricingSource", "poe2scout");
                 DisplayCurrency = pricing.Str("DisplayCurrency", "exalt");
                 RedThreshold = pricing.Val("RedThreshold", 0.5m);

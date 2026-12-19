@@ -277,13 +277,35 @@ internal sealed class BugReportService(
             sb.AppendLine();
             sb.AppendLine("=== Settings Snapshot ===");
             if (_settingsBackupPath is not null && File.Exists(_settingsBackupPath))
-                sb.AppendLine(File.ReadAllText(_settingsBackupPath, Encoding.UTF8));
+                sb.AppendLine(RedactSensitiveSettings(File.ReadAllText(_settingsBackupPath, Encoding.UTF8)));
 
             File.WriteAllText(Path.Combine(outputDir, "system-info.txt"), sb.ToString(), Encoding.UTF8);
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Bug report: failed to write system info.");
+        }
+    }
+
+    internal static string RedactSensitiveSettings(string json)
+    {
+        try
+        {
+            var root = JsonNode.Parse(json);
+            if (root is not JsonObject rootObj)
+                return json;
+
+            if (rootObj["Pricing"] is JsonObject pricing && pricing["PoeSessionId"] is not null)
+                pricing["PoeSessionId"] = "[REDACTED]";
+
+            if (rootObj["Update"] is JsonObject update && update["GithubToken"] is not null)
+                update["GithubToken"] = "[REDACTED]";
+
+            return rootObj.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        }
+        catch
+        {
+            return json;
         }
     }
 
