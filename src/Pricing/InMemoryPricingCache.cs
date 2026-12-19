@@ -68,8 +68,8 @@ public sealed class InMemoryPricingCache
         }
     }
     private static readonly Regex NonAlphaNumeric = new("[^\\p{L}\\p{N}]+", RegexOptions.Compiled);
-    private static readonly Regex LeadingQuantityWithX = new("^(?:\\d+|[AaIiLlTt|])\\s*[Xx]\\s+", RegexOptions.Compiled);
-    private static readonly Regex LeadingQuantityWithoutX = new("^(?:\\d+|[IiLl|])\\s+", RegexOptions.Compiled);
+    private static readonly Regex LeadingQuantityWithX = new("^(?:[0-9IiLl|Oo]+|[AaTt])\\s*[Xx]\\s+", RegexOptions.Compiled);
+    private static readonly Regex LeadingQuantityWithoutX = new("^(?:\\d+|[IiLl|Oo]|(?=\\S*\\d)[0-9IiLl|Oo]{2,})\\s+", RegexOptions.Compiled);
     private static readonly Regex SplitPossessive = new("\\b([\\p{L}]+)\\s+[S5]\\s+([\\p{L}]+)\\b", RegexOptions.Compiled);
     private static readonly Regex TrailingLevelNumber = new("\\s+LEVEL\\s+(?<level>\\d+)$", RegexOptions.Compiled);
     private static readonly Regex TrailingLevel = new("\\s+LEVEL\\s+\\d+$", RegexOptions.Compiled);
