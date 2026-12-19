@@ -119,4 +119,24 @@ public class AppSettingsBootstrapperTests
         Assert.False(result);
         Assert.Null(node["newName"]);
     }
+
+    [Theory]
+    [InlineData("Runes of Aldur", "Conquerors of Wraeclast")]
+    [InlineData("Forbidden Rites", "Conquerors of Wraeclast")]
+    [InlineData("HC Runes of Aldur", "HC Conquerors of Wraeclast")]
+    [InlineData("HC Forbidden Rites", "HC Conquerors of Wraeclast")]
+    public void TryMigrateEndedLeague_MigratesOldChallengeLeagues(string oldLeague, string expected)
+    {
+        Assert.Equal(expected, AppSettingsBootstrapper.TryMigrateEndedLeague(oldLeague));
+    }
+
+    [Theory]
+    [InlineData("Conquerors of Wraeclast")]
+    [InlineData("HC Conquerors of Wraeclast")]
+    [InlineData("Standard")]
+    [InlineData("Hardcore")]
+    public void TryMigrateEndedLeague_PreservesCurrentAndPermanentLeagues(string league)
+    {
+        Assert.Null(AppSettingsBootstrapper.TryMigrateEndedLeague(league));
+    }
 }

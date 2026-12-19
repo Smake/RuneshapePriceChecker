@@ -47,7 +47,7 @@ public class PoeNinjaClientTests
     public async Task FetchPrices_DifferentLeague_EncodedCorrectly()
     {
         using var handler = new MockHttpHandler();
-        handler.AddResponse("/poe2/api/economy/exchange/current/overview?league=Runes%20of%20Aldur&type=Currency",
+        handler.AddResponse("/poe2/api/economy/exchange/current/overview?league=Conquerors%20of%20Wraeclast&type=Currency",
             new { lines = Array.Empty<object>() });
 
 #pragma warning disable CA2000 // HttpClient ownership transfers to PoeNinjaClient
@@ -55,14 +55,48 @@ public class PoeNinjaClientTests
 #pragma warning restore CA2000
         var options = Options.Create(new PricingCacheOptions
         {
-            League = "Runes of Aldur"
+            League = "Conquerors of Wraeclast"
         });
         using var loggerFactory = new LoggerFactory();
         var logger = loggerFactory.CreateLogger<PoeNinjaClient>();
         var client = new PoeNinjaClient(httpClient, new NinjaOptionsMonitor<PricingCacheOptions>(options), logger);
 
-        var snapshot = await client.FetchPricesAsync("Runes of Aldur", CancellationToken.None);
+        var snapshot = await client.FetchPricesAsync("Conquerors of Wraeclast", CancellationToken.None);
         Assert.NotNull(snapshot);
+    }
+
+    [Fact]
+    public async Task FetchPrices_ExchangeItemsArray_MapsSlugIdsToDisplayNames()
+    {
+        using var handler = new MockHttpHandler();
+        handler.AddResponse("/poe2/api/economy/exchange/current/overview?league=Conquerors%20of%20Wraeclast&type=LineageSupportGems",
+            new
+            {
+                core = new { primary = "exalted", rates = new { chaos = 0.25 } },
+                items = new[]
+                {
+                    new { id = "darktongues-reproach", name = "Darktongue's Reproach", category = "LineageSupportGems" }
+                },
+                lines = new[]
+                {
+                    new { id = "darktongues-reproach", primaryValue = 400.0 }
+                }
+            });
+
+#pragma warning disable CA2000 // HttpClient ownership transfers to PoeNinjaClient
+        var httpClient = new HttpClient(handler);
+#pragma warning restore CA2000
+        var options = Options.Create(new PricingCacheOptions
+        {
+            League = "Conquerors of Wraeclast"
+        });
+        using var loggerFactory = new LoggerFactory();
+        var logger = loggerFactory.CreateLogger<PoeNinjaClient>();
+        var client = new PoeNinjaClient(httpClient, new NinjaOptionsMonitor<PricingCacheOptions>(options), logger);
+
+        var snapshot = await client.FetchPricesAsync("Conquerors of Wraeclast", CancellationToken.None);
+        Assert.True(snapshot.ExactPrices.ContainsKey("DARKTONGUES REPROACH"));
+        Assert.Equal(100m, snapshot.ExactPrices["DARKTONGUES REPROACH"]);
     }
 
 #pragma warning disable CA2000 // HttpClient and LoggerFactory ownership transfers to client

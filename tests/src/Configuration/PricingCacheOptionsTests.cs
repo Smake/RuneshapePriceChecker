@@ -6,10 +6,10 @@ namespace RuneshapePriceChecker.Tests.Configuration;
 public class PricingCacheOptionsTests
 {
     [Fact]
-    public void Default_League_IsRunesOfAldur()
+    public void Default_League_IsConquerorsOfWraeclast()
     {
         var options = new PricingCacheOptions();
-        Assert.Equal("Runes of Aldur", options.League);
+        Assert.Equal("Conquerors of Wraeclast", options.League);
     }
 
     [Fact]

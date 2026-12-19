@@ -147,4 +147,18 @@ public class UniqueItemTypeLookupPrefixTests
     {
         Assert.Equal("BOW", UniqueItemTypeLookup.TryGetCategory("widowhail"));
     }
+
+    [Theory]
+    [InlineData("WINTER'S BITE", "DAGGER")]
+    [InlineData("SESKE'S SPOON", "DAGGER")]
+    [InlineData("SUNSPLINTER", "BUCKLER")]
+    [InlineData("HORNS OF BRYNDEN", "HELMET")]
+    [InlineData("THE FALLEN FORMATION", "BODY ARMOUR")]
+    [InlineData("OLROTH'S RESOLVE", "FLASK")]
+    [InlineData("RITE OF PASSAGE", "CHARM")]
+    [InlineData("THE ADORNED", "JEWEL")]
+    public void TryGetCategory_Conquerors10Uniques_ReturnExpectedCategory(string name, string expected)
+    {
+        Assert.Equal(expected, UniqueItemTypeLookup.TryGetCategory(name));
+    }
 }

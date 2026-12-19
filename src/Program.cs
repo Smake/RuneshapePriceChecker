@@ -241,10 +241,34 @@ var host = Host.CreateDefaultBuilder(args)
         _ = services.AddHttpClient<PoeNinjaClient>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(10);
-        });
+        }).ConfigurePrimaryHttpMessageHandler(CreateCompressedHandler);
         _ = services.AddHttpClient<Poe2ScoutClient>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(10);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("RuneshapePriceChecker/1.0");
+        }).ConfigurePrimaryHttpMessageHandler(CreateCompressedHandler);
+        _ = services.AddHttpClient("GggCurrencyExchange", client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("RuneshapePriceChecker/1.0");
+            client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+        }).ConfigurePrimaryHttpMessageHandler(CreateCompressedHandler);
+        _ = services.AddSingleton(sp =>
+        {
+            var httpClient = sp.GetRequiredService<IHttpClientFactory>().CreateClient("GggCurrencyExchange");
+            var logger = sp.GetRequiredService<ILogger<GggCurrencyExchangeClient>>();
+            return new GggCurrencyExchangeClient(httpClient, logger);
+        });
+        _ = services.AddHttpClient("Trade2Fallback", client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+        }).ConfigurePrimaryHttpMessageHandler(CreateCompressedHandler);
+        _ = services.AddSingleton(sp =>
+        {
+            var httpClient = sp.GetRequiredService<IHttpClientFactory>().CreateClient("Trade2Fallback");
+            var pricingOpts = sp.GetRequiredService<IOptionsMonitor<PricingCacheOptions>>();
+            var logger = sp.GetRequiredService<ILogger<Trade2FallbackClient>>();
+            return new Trade2FallbackClient(httpClient, pricingOpts, logger);
         });
         _ = services.AddHttpClient("GitHub", client =>
         {
@@ -429,6 +453,15 @@ dashboardSink.Dispose();
 hostCts.Dispose();
 mutex?.Dispose();
 sentryReporter.Dispose();
+
+static SocketsHttpHandler CreateCompressedHandler()
+{
+    return new SocketsHttpHandler
+    {
+        AutomaticDecompression = System.Net.DecompressionMethods.All,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+    };
+}
 
 static void TryDeleteFile(string path)
 {

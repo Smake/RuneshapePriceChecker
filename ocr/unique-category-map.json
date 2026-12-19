@@ -155,5 +155,52 @@
         "法器",
         "フォーカス",
         "집중"
+    ],
+    "DAGGER": [
+        "КИНЖАЛ",
+        "DOLCH",
+        "DAGUE",
+        "DAGA",
+        "ADAGA",
+        "匕首",
+        "短剣",
+        "단검"
+    ],
+    "BUCKLER": [
+        "БАКЛЕР",
+        "FAUSTSCHILD",
+        "BOCLE",
+        "BROQUEL",
+        "輕盾",
+        "バックラー",
+        "버클러"
+    ],
+    "FLASK": [
+        "ФЛАКОН",
+        "FLÄSCHCHEN",
+        "FLACON",
+        "FRASCO",
+        "藥劑",
+        "フラスコ",
+        "플라스크"
+    ],
+    "CHARM": [
+        "ОБЕРЕГ",
+        "PHIOLE",
+        "CHARME",
+        "VIAL",
+        "PATUÁ",
+        "護符",
+        "チャーム",
+        "호신부"
+    ],
+    "JEWEL": [
+        "САМОЦВЕТ",
+        "JUWEL",
+        "JOYAU",
+        "JOYA",
+        "JOIA",
+        "ジュエル",
+        "주얼"
     ]
 }

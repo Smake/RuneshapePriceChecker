@@ -20,13 +20,26 @@ public sealed class PoeNinjaClient(HttpClient httpClient, IOptionsMonitor<Pricin
     private static readonly string[] DefaultIncludedTypes =
     [
         "Currency",
+        "Fragments",
         "Expedition",
         "UncutGems",
         "Runes",
+        "SoulCores",
+        "Essences",
+        "LineageSupportGems",
+        "Idols",
         "Verisium",
+        "Ritual",
+        "Delirium",
+        "Breach",
+        "Abyss",
+        "Forgemarks",
         "UniqueWeapons",
         "UniqueArmours",
-        "UniqueAccessories"
+        "UniqueAccessories",
+        "UniqueFlasks",
+        "UniqueCharms",
+        "UniqueJewels"
     ];
 
     public async Task<PricingSnapshot> FetchPricesAsync(string league, CancellationToken cancellationToken)
@@ -34,10 +47,12 @@ public sealed class PoeNinjaClient(HttpClient httpClient, IOptionsMonitor<Pricin
         var pricingOptions = _options.CurrentValue;
         var exactPrices = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
         var uniqueCategoryRanges = new Dictionary<string, (decimal MinChaos, decimal MaxChaos)>(StringComparer.OrdinalIgnoreCase);
+        var uniqueItemBaseTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         decimal currencyMinChaos = 0m;
         decimal currencyMaxChaos = 0m;
 
-        var encodedLeague = Uri.EscapeDataString(league);
+        var effectiveLeague = string.IsNullOrWhiteSpace(league) ? pricingOptions.League : league;
+        var encodedLeague = Uri.EscapeDataString(effectiveLeague);
 
         var baseUri = new Uri(PoeNinjaBaseUrl, UriKind.Absolute);
 
@@ -61,6 +76,7 @@ public sealed class PoeNinjaClient(HttpClient httpClient, IOptionsMonitor<Pricin
                     await using var contentStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
                     using var document = await JsonDocument.ParseAsync(contentStream, cancellationToken: cancellationToken).ConfigureAwait(false);
                     var primaryToChaosMultiplier = ResolvePrimaryToChaosMultiplier(document.RootElement);
+                    var itemNamesById = ExtractItemNamesById(document.RootElement);
 
                     var parsedCount = 0;
                     if (!document.RootElement.TryGetProperty("lines", out var lines) || lines.ValueKind != JsonValueKind.Array)
@@ -77,7 +93,7 @@ public sealed class PoeNinjaClient(HttpClient httpClient, IOptionsMonitor<Pricin
                             continue;
                         }
 
-                        var keys = ExtractCandidateKeys(line);
+                        var keys = ExtractCandidateKeys(line, itemNamesById);
                         var addedAny = false;
                         foreach (var key in keys)
                         {
@@ -91,20 +107,33 @@ public sealed class PoeNinjaClient(HttpClient httpClient, IOptionsMonitor<Pricin
                             addedAny = true;
                         }
 
-                        if (type.StartsWith("Unique", StringComparison.OrdinalIgnoreCase) &&
-                            TryGetString(line, "category", out var category))
+                        if (type.StartsWith("Unique", StringComparison.OrdinalIgnoreCase))
                         {
-                            var categoryKey = InMemoryPricingCache.Normalize($"Unique {category}");
-                            if (!string.IsNullOrWhiteSpace(categoryKey))
+                            if (TryGetString(line, "name", out var uniqueName))
                             {
-                                if (uniqueCategoryRanges.TryGetValue(categoryKey, out var existingRange))
+                                var normUnique = InMemoryPricingCache.Normalize(uniqueName);
+                                if (!string.IsNullOrWhiteSpace(normUnique))
                                 {
-                                    uniqueCategoryRanges[categoryKey] =
-                                        (Math.Min(existingRange.MinChaos, chaosPrice), Math.Max(existingRange.MaxChaos, chaosPrice));
+                                    uniqueCategoryRanges[normUnique] = (chaosPrice, chaosPrice);
+                                    if (TryGetString(line, "baseType", out var uniqueBaseType))
+                                        uniqueItemBaseTypes[normUnique] = uniqueBaseType;
                                 }
-                                else
+                            }
+
+                            if (TryGetString(line, "category", out var category))
+                            {
+                                var categoryKey = InMemoryPricingCache.Normalize($"Unique {category}");
+                                if (!string.IsNullOrWhiteSpace(categoryKey))
                                 {
-                                    uniqueCategoryRanges[categoryKey] = (chaosPrice, chaosPrice);
+                                    if (uniqueCategoryRanges.TryGetValue(categoryKey, out var existingRange))
+                                    {
+                                        uniqueCategoryRanges[categoryKey] =
+                                            (Math.Min(existingRange.MinChaos, chaosPrice), Math.Max(existingRange.MaxChaos, chaosPrice));
+                                    }
+                                    else
+                                    {
+                                        uniqueCategoryRanges[categoryKey] = (chaosPrice, chaosPrice);
+                                    }
                                 }
                             }
                         }
@@ -129,7 +158,7 @@ public sealed class PoeNinjaClient(HttpClient httpClient, IOptionsMonitor<Pricin
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch (HttpRequestException ex)
                 {
-                    logger.LogWarning("PoeNinja: HTTP {Status} fetching {Type} (league={League}), attempt {Attempt}/3", (int?)ex.StatusCode, type, pricingOptions.League, attempt + 1);
+                    logger.LogWarning("PoeNinja: HTTP {Status} fetching {Type} (league={League}), attempt {Attempt}/3", (int?)ex.StatusCode, type, effectiveLeague, attempt + 1);
                     if (attempt == 2) return FailedSnapshot();
                 }
                 catch (Exception ex)
@@ -148,11 +177,11 @@ public sealed class PoeNinjaClient(HttpClient httpClient, IOptionsMonitor<Pricin
             ? exaltedValue
             : 0m;
 
-        return new PricingSnapshot(exactPrices, uniqueCategoryRanges, divineOrbChaosValue, exaltedOrbChaosValue, currencyMinChaos, currencyMaxChaos);
+        return new PricingSnapshot(exactPrices, uniqueCategoryRanges, divineOrbChaosValue, exaltedOrbChaosValue, currencyMinChaos, currencyMaxChaos, uniqueItemBaseTypes);
 
         PricingSnapshot FailedSnapshot()
         {
-            return new(exactPrices, uniqueCategoryRanges, 0m, 0m, currencyMinChaos, currencyMaxChaos, HasFetchFailures: true);
+            return new(exactPrices, uniqueCategoryRanges, 0m, 0m, currencyMinChaos, currencyMaxChaos, uniqueItemBaseTypes, HasFetchFailures: true);
         }
     }
 
@@ -219,7 +248,22 @@ public sealed class PoeNinjaClient(HttpClient httpClient, IOptionsMonitor<Pricin
         return 1m;
     }
 
-    private static IEnumerable<string> ExtractCandidateKeys(JsonElement line)
+    private static Dictionary<string, string> ExtractItemNamesById(JsonElement root)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (!root.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array)
+            return map;
+
+        foreach (var item in items.EnumerateArray())
+        {
+            if (TryGetString(item, "id", out var id) && TryGetString(item, "name", out var name))
+                map[id] = name;
+        }
+
+        return map;
+    }
+
+    private static IEnumerable<string> ExtractCandidateKeys(JsonElement line, Dictionary<string, string> itemNamesById)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -241,6 +285,11 @@ public sealed class PoeNinjaClient(HttpClient httpClient, IOptionsMonitor<Pricin
 
         if (TryGetString(line, "id", out var id))
         {
+            if (itemNamesById.TryGetValue(id, out var mappedName) && seen.Add(mappedName))
+            {
+                yield return mappedName;
+            }
+
             if (seen.Add(id))
             {
                 yield return id;

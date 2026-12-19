@@ -99,12 +99,15 @@ Most settings can be changed from the in-app Settings window (click the gear ico
 	},
 	"Pricing": {
 		"PricingSource": "poe2scout",
-		"League": "Runes of Aldur",
+		"League": "Conquerors of Wraeclast",
 		"AutoPriceThresholds": true,
 		"RedThreshold": 0.5,
 		"OrangeThreshold": 1.0,
 		"GreenThreshold": 5.0,
-		"DisplayCurrency": "exalt"
+		"DisplayCurrency": "exalt",
+		"EnableCurrencyExchangeFallback": true,
+		"EnableTrade2Fallback": true,
+		"PoeSessionId": null
 	},
 	"OCR": {
 		"Language": "eng",
@@ -161,13 +164,16 @@ Most settings can be changed from the in-app Settings window (click the gear ico
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `PricingSource` | `"poe2scout"` or `"poe.ninja"` | `"poe2scout"` | Which pricing API to use |
-| `League` | string | `"Runes of Aldur"` | League name for your pricing source |
+| `PricingSource` | `"poe2scout"`, `"poe.ninja"`, or `"ggg"` | `"poe2scout"` | Which pricing API to use |
+| `League` | string | `"Conquerors of Wraeclast"` | League name for your pricing source |
 | `AutoPriceThresholds` | bool | `true` | Automatically set color thresholds based on the highest-priced item in each scan |
 | `RedThreshold` | decimal | `0.5` | Items at or below this value appear red |
 | `OrangeThreshold` | decimal | `1.0` | Items at or below this value appear orange (must be > RedThreshold) |
 | `GreenThreshold` | decimal | `5.0` | Items at or above this value appear green (must be > OrangeThreshold) |
 | `DisplayCurrency` | `"exalt"` or `"chaos"` | `"exalt"` | Currency used for displayed values |
+| `EnableCurrencyExchangeFallback` | bool | `true` | Automatically merge missing stackable prices (new runes, Lineage Support Gems, Forgemarks, Soul Cores) from GGG's official Currency Exchange digests |
+| `EnableTrade2Fallback` | bool | `true` | Automatically price non-exchange items (such as `Skill Level 20: ...` and `Support: ...` Runeforged gems) via the official PoE 2 Trade API anonymously with disk caching |
+| `PoeSessionId` | string or null | `null` | Optional `POESESSID` cookie for `pathofexile.com` to use higher Trade2 account rate limits (not required — Trade2 fallback works anonymously by default). Never logged or included in bug reports. |
 
 ### OCR Settings
 
@@ -264,7 +270,17 @@ If an item is not recognized or not available in the current pricing data, it do
 - **API:** `https://poe.ninja/poe2/api/economy/`
 - **Accuracy:** Uses the latest listed price only (no 24-hour averaging available via the API).
 - Supports currency, fragment, and item category pricing.
-- League name must match the poe.ninja league slug (e.g. `Runes of Aldur`).
+- League name must match the poe.ninja league slug (e.g. `Conquerors of Wraeclast`).
+
+### GGG Currency Exchange (automatic fallback / `"ggg"`)
+- **API:** `https://web.poecdn.com/api/currency-exchange/poe2/{hour}` + RePoE `base_items.min.json`
+- **No login required:** Reads GGG's official hourly completed-trade digests directly from CDN and caches each hour on disk under `cache/cx/`.
+- Automatically fills in prices for newly added runes, Lineage Support Gems, Forgemarks, and Soul Cores that aren't indexed on poe2scout yet (controlled by `EnableCurrencyExchangeFallback`).
+
+### Official Trade2 API Fallback (enabled by default, no login required)
+- Automatically prices non-exchange Runeforged Skill and Support Gems (including `Skill Level 20: ...` and `Support: ...` rows) using GGG's public Trade2 `/search` + `/fetch` endpoints and canonical item names from `/api/trade2/data/items`.
+- Lookups run asynchronously in the background with rate-limit pacing and 60-minute disk caching under `cache/trade2/`; rows show `...` while resolving and update automatically once priced.
+- Optionally set `"PoeSessionId": "<your POESESSID>"` under `Pricing` in `config/appsettings.json` for higher account rate-limit quotas (redacted from bug reports).
 
 You can switch pricing sources anytime in Settings under **Pricing**.
 
