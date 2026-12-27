@@ -57,7 +57,12 @@ jobs:
       - name: Run unit tests
         shell: pwsh
         run: |
-          dotnet test tests/RuneshapePriceChecker.Tests.csproj -c Release --filter "Category!=NativeCrash" --verbosity minimal
+          dotnet build tests/CrashSimulator/CrashSimulator.csproj -c Release --verbosity minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build tests/RuneshapePriceChecker.Tests.csproj -c Release --verbosity minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item tests/CrashSimulator/bin/Release/net8.0-windows10.0.17763.0/CrashSimulator.* tests/bin/Release/net8.0-windows10.0.17763.0/ -Force
+          dotnet test tests/RuneshapePriceChecker.Tests.csproj -c Release --no-build --filter "Category!=NativeCrash" --verbosity minimal
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Publish Release (ZIP + Installer)
