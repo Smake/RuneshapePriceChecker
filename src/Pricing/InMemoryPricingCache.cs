@@ -375,19 +375,6 @@ public sealed class InMemoryPricingCache
 
         lock (_cacheSync)
         {
-            var savedAggregateKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var key in _uniqueCategoryRanges.Keys)
-            {
-                if (key.StartsWith("UNIQUE ", StringComparison.OrdinalIgnoreCase))
-                    _ = savedAggregateKeys.Add(key);
-            }
-            var savedAggregates = new Dictionary<string, (decimal, decimal)>(StringComparer.OrdinalIgnoreCase);
-            foreach (var key in savedAggregateKeys)
-            {
-                if (_uniqueCategoryRanges.TryGetValue(key, out var range))
-                    savedAggregates[key] = range;
-            }
-
             _exactPrices.Clear();
             _fallbackPrices.Clear();
             _itemQuantities.Clear();
@@ -448,12 +435,6 @@ public sealed class InMemoryPricingCache
             }
 
             RebuildUniqueCategoryAggregates();
-
-            foreach (var pair in savedAggregates)
-            {
-                if (!_uniqueCategoryRanges.ContainsKey(pair.Key))
-                    _uniqueCategoryRanges[pair.Key] = pair.Value;
-            }
 
             RebuildUncutGemRanges();
 
