@@ -1,0 +1,98 @@
+name: Fork Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+*'
+      - '[0-9]+.[0-9]+.[0-9]+*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag / version (e.g. 1.1.2)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fork-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          if ('${{ github.event_name }}' -eq 'workflow_dispatch') {
+            $tag = '${{ inputs.tag }}'.Trim()
+          } else {
+            $tag = '${{ github.ref_name }}'.Trim()
+          }
+          if ([string]::IsNullOrWhiteSpace($tag)) {
+            throw 'Release tag is empty.'
+          }
+          $version = $tag -replace '^[vV]', ''
+          if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') {
+            throw "Invalid version format: $version"
+          }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Resolved tag=$tag version=$version"
+
+      - name: Run unit tests
+        shell: pwsh
+        run: |
+          dotnet test tests/RuneshapePriceChecker.Tests.csproj -c Release --filter "Category!=NativeCrash" --verbosity minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Publish Release (ZIP + Installer)
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          dotnet publish RuneshapePriceChecker.csproj -c Release -r win-x64 -p:SkipTest=true "-p:Version=$env:RELEASE_VERSION" --verbosity minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($path in @('obj/Release/publish/RuneshapePriceChecker.exe', 'bin/Release/RuneshapePriceChecker.zip', 'bin/Release/RuneshapePriceChecker-Installer.exe')) {
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+              throw "Missing release artifact: $path"
+            }
+          }
+          Get-Item 'bin/Release/RuneshapePriceChecker.zip', 'bin/Release/RuneshapePriceChecker-Installer.exe' | Format-Table Name, Length
+
+      - name: Create or update GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.ver.outputs.tag }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          $assets = @(
+            'bin/Release/RuneshapePriceChecker.zip',
+            'bin/Release/RuneshapePriceChecker-Installer.exe'
+          )
+          gh release view "$env:RELEASE_TAG" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload "$env:RELEASE_TAG" @assets --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            gh release create "$env:RELEASE_TAG" @assets `
+              --target "$env:RELEASE_SHA" `
+              --title "RuneshapePriceChecker $env:RELEASE_TAG" `
+              --generate-notes
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
