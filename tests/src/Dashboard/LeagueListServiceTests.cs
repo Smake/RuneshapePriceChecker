@@ -124,7 +124,7 @@ public class LeagueListServiceTests
     {
         using var handler = ErrorHandler();
         var (leagues, current) = await LeagueListService.FetchWithCurrentAsync(handler);
-        Assert.Contains("Runes of Aldur", leagues);
+        Assert.Contains("Conquerors of Wraeclast", leagues);
         Assert.Null(current);
     }
 

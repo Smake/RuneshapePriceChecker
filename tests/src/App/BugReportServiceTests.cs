@@ -43,7 +43,11 @@ public class BugReportServiceTests
             typeof(BugReportService).GetField("_settingsBackupPath", flags)!.SetValue(service, snapshot);
             typeof(BugReportService).GetMethod("WriteSystemInfo", flags)!.Invoke(service, [root]);
 
-            Assert.Contains(original, File.ReadAllText(Path.Combine(root, "system-info.txt")));
+            var systemInfo = File.ReadAllText(Path.Combine(root, "system-info.txt"));
+            Assert.Contains("TesseractDataPath", systemInfo);
+            Assert.Contains("FutureSetting", systemInfo);
+            Assert.Contains("[REDACTED]", systemInfo);
+            Assert.DoesNotContain("test-token", systemInfo);
             Assert.Equal(original, File.ReadAllText(snapshot));
         }
         finally { Directory.Delete(root, recursive: true); }
